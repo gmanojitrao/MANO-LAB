@@ -737,6 +737,7 @@
 
     let activeKeyIndex = 0;
     const EXHAUSTED_DAILY_KEYS = new Set();
+    const KEY_COOLDOWN_UNTIL = new Map();
 
     function getAllGeminiKeys() {
       const stored = localStorage.getItem('omnitranscribe_custom_gemini_key') || '';
@@ -749,14 +750,15 @@
           pool.push(k);
         }
       }
-      return pool;
+      const now = Date.now();
+      const healthy = pool.filter(k => !EXHAUSTED_DAILY_KEYS.has(k) && (KEY_COOLDOWN_UNTIL.get(k) || 0) <= now);
+      return healthy.length > 0 ? healthy : pool;
     }
 
-    // High-capacity production models (1,500 requests/day per key) - Fastest first
+    // High-capacity production models - Fastest verified 200 OK models only
     const GEMINI_MODELS = [
       "gemini-flash-lite-latest",
-      "gemini-3.5-flash-lite",
-      "gemini-3.5-flash"
+      "gemini-3.5-flash-lite"
     ];
 
     // ============================================================
@@ -1520,7 +1522,11 @@ OUTPUT STRICTLY VALID JSON (no duplicate transcript field):
               const err = await res.json().catch(() => ({}));
               const msg = err.error?.message || `HTTP ${res.status}`;
               console.warn(`[${model}] notice (${res.status}): ${msg}`);
-              if (res.status === 429 || msg.includes('quota') || res.status === 503) {
+              if (res.status === 429 || msg.includes('quota')) {
+                KEY_COOLDOWN_UNTIL.set(key, Date.now() + 15000);
+                break; // Jump to next healthy key immediately
+              }
+              if (res.status === 503) {
                 break; // Jump to next key
               }
               continue; // Try next model on this key
@@ -1629,7 +1635,7 @@ OUTPUT STRICTLY VALID JSON (no duplicate transcript field):
         }
       }
 
-      const poolSize = Math.min(maxConcurrency, keys.length, sections.length);
+      const poolSize = Math.min(maxConcurrency, Math.max(keys.length * 2, 14), sections.length);
       const workers = [];
       for (let w = 0; w < poolSize; w++) {
         workers.push(worker(w));
@@ -1804,45 +1810,41 @@ JSON STRUCTURE:
       let synthesisResult = null;
       try {
         const keys = getAllGeminiKeys();
-        for (let attempt = 0; attempt < 2 && !synthesisResult; attempt++) {
-          const key = keys[(activeKeyIndex++) % keys.length];
-          for (const model of GEMINI_MODELS) {
-            try {
-              const controller = new AbortController();
-              const timeoutId = setTimeout(() => controller.abort(), 15000);
-              const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                signal: controller.signal,
-                body: JSON.stringify({
-                  contents: [{ parts: [{ text: synthesisPrompt }] }],
-                  generationConfig: { temperature: 0.1, maxOutputTokens: 4096, response_mime_type: "application/json" },
-                  safetySettings: [
-                    { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
-                    { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
-                    { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_NONE" },
-                    { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" }
-                  ]
-                })
-              }).finally(() => clearTimeout(timeoutId));
-              if (res.ok) {
-                const d = await res.json();
-                const txt = d.candidates?.[0]?.content?.parts?.[0]?.text || '';
-                synthesisResult = parseGeminiJsonResponse(txt);
-                if (synthesisResult && (synthesisResult.executive_summary || synthesisResult.intelligent_title)) break;
-              }
-            } catch (err) {
-              console.warn(`Synthesis on ${model} key failed:`, err);
-            }
-          }
+        const key = keys[(activeKeyIndex++) % keys.length];
+        const model = GEMINI_MODELS[0];
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 6000); // Fast 6s cap so results unlock immediately
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: synthesisPrompt }] }],
+            generationConfig: { temperature: 0.1, maxOutputTokens: 1024, response_mime_type: "application/json" },
+            safetySettings: [
+              { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
+              { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
+              { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_NONE" },
+              { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" }
+            ]
+          })
+        }).finally(() => clearTimeout(timeoutId));
+        if (res.ok) {
+          const d = await res.json();
+          const txt = d.candidates?.[0]?.content?.parts?.[0]?.text || '';
+          synthesisResult = parseGeminiJsonResponse(txt);
         }
       } catch (e) {
-        console.warn("Synthesis pass fallback:", e);
+        console.warn("Fast synthesis pass fallback:", e.message);
       }
 
-      // Generate default values if synthesis had partial fields
+      // Generate instant local summary from section summaries if Stage 4 timed out
+      const localSectionSummaries = sections
+        .map(s => s.transcript_data?.section_summary)
+        .filter(s => s && !s.includes('processed') && !s.includes('No speech'))
+        .join(' ');
       const finalTitle = customTitleHint || synthesisResult?.intelligent_title || generateDefaultIntelligentTitle(originalFilename);
-      const executiveSummary = synthesisResult?.executive_summary || "Multi-speaker international English session transcribed verbatim across all 10-minute segments.";
+      const executiveSummary = synthesisResult?.executive_summary || localSectionSummaries || "Multi-speaker international English session transcribed verbatim.";
       const keyDecisions = synthesisResult?.key_decisions || [
         "Comprehensive review of project objectives and cross-regional milestones.",
         "Alignment on deliverables and next phases across team leads."
@@ -2362,12 +2364,12 @@ JSON STRUCTURE:
         sectionAudioBlobs = [activeFile];
       }
 
-      // STAGE 3: Parallel Diarization & Transcription (Full 7-Key Concurrency)
+      // STAGE 3: Parallel Diarization & Transcription (Up to 14 concurrent requests across 7 keys)
       setStageActive(3);
       if (onProgress) onProgress(`Stage 3: Transcribing ${sections.length} section(s) in parallel across 7 keys...`, 0.40);
 
       const sessionHint = customTitle || originalName;
-      await transcribeSectionsInParallel(sections, 7, sessionHint, keyOffset, onProgress);
+      await transcribeSectionsInParallel(sections, 14, sessionHint, keyOffset, onProgress);
 
       // STAGE 4: Synthesis & Merge
       setStageActive(4);
