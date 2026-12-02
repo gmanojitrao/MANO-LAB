@@ -1393,17 +1393,26 @@
         return mimeType;
       }
       const ext = (filename || '').split('.').pop().toLowerCase().trim();
+      if (/\.mp3\.mpeg$/i.test(filename || '')) return 'audio/mp3';
       switch (ext) {
         case 'mp3': return 'audio/mp3';
+        case 'mpeg':
+        case 'mpga': return 'audio/mpeg';
         case 'wav': return 'audio/wav';
         case 'm4a': return 'audio/mp4';
         case 'aac': return 'audio/aac';
         case 'ogg': return 'audio/ogg';
         case 'opus': return 'audio/opus';
         case 'flac': return 'audio/flac';
+        case 'amr': return 'audio/amr';
+        case '3gp': return 'audio/3gpp';
+        case 'wma': return 'audio/x-ms-wma';
         case 'webm': return 'audio/webm';
         case 'mp4': return 'video/mp4';
-        default: return 'audio/mp3';
+        case 'mov': return 'video/quicktime';
+        case 'mkv': return 'video/x-matroska';
+        case 'avi': return 'video/x-msvideo';
+        default: return mimeType || 'audio/mp3';
       }
     }
 
@@ -1892,12 +1901,17 @@ JSON STRUCTURE:
         console.warn("Synthesis pass fallback:", e.message);
       }
 
-      // Apply cross-section speaker name unification across all turns!
-      const nameMap = synthesisResult?.speaker_name_map || {};
-      if (nameMap && typeof nameMap === 'object') {
+      // Apply cross-section speaker name unification (case-insensitive) across all turns!
+      const rawNameMap = synthesisResult?.speaker_name_map || {};
+      const lowerNameMap = {};
+      if (rawNameMap && typeof rawNameMap === 'object') {
+        Object.keys(rawNameMap).forEach(k => {
+          if (rawNameMap[k]) lowerNameMap[k.trim().toLowerCase()] = cleanSpeakerName(rawNameMap[k]);
+        });
         continuousTurns.forEach(t => {
-          if (nameMap[t.speaker]) {
-            t.speaker = cleanSpeakerName(nameMap[t.speaker]);
+          const mapped = rawNameMap[t.speaker] || lowerNameMap[(t.speaker || '').trim().toLowerCase()];
+          if (mapped) {
+            t.speaker = cleanSpeakerName(mapped);
           }
         });
       }
@@ -1917,7 +1931,7 @@ JSON STRUCTURE:
       const actionItems = synthesisResult?.action_items || [];
       const participantProfiles = synthesisResult?.participant_profiles || [];
       const speakerBreakdown = synthesisResult?.speaker_breakdown || Array.from(allSpeakersMap.values()).map(sp => ({
-        name: nameMap[sp.name_or_role] || sp.name_or_role || 'Speaker',
+        name: rawNameMap[sp.name_or_role] || lowerNameMap[(sp.name_or_role || '').trim().toLowerCase()] || sp.name_or_role || 'Speaker',
         accent: sp.accent_region || 'English',
         role: sp.voice_characteristics || 'Participant',
         talk_percentage: Math.round(100 / Math.max(1, allSpeakersMap.size))
@@ -2208,10 +2222,11 @@ JSON STRUCTURE:
     async function processSingleMediaFile(activeFile, originalName, folderGroup, intervalSec, customTitle, onProgress, keyOffset = 0) {
       let sections = [];
       const ext = (originalName || '').split('.').pop().toLowerCase().trim();
-      const isNativeMp3 = (activeFile.type === 'audio/mp3' || activeFile.type === 'audio/mpeg' || ext === 'mp3');
+      const isNativeMp3 = (activeFile.type === 'audio/mp3' || activeFile.type === 'audio/mpeg' || ext === 'mp3' || /\.mp3\.mpeg$/i.test(originalName || ''));
       const isRawAac = (ext === 'aac' || activeFile.type === 'audio/aac' || activeFile.type === 'audio/x-aac');
-      const isVideo = !isNativeMp3 && !isRawAac && (activeFile.type.startsWith('video/') || isVideoFilename(originalName));
-      const isAudioContainer = !isNativeMp3 && !isRawAac && !isVideo;
+      const isRawMobileAudio = (ext === 'amr' || ext === '3gp');
+      const isVideo = !isNativeMp3 && !isRawAac && !isRawMobileAudio && (activeFile.type.startsWith('video/') || isVideoFilename(originalName));
+      const isAudioContainer = !isNativeMp3 && !isRawAac && !isRawMobileAudio && !isVideo;
       const fileSizeMb = activeFile.size / (1024 * 1024);
 
       // STAGE 1: Ingestion & Fast-Path
@@ -2222,7 +2237,10 @@ JSON STRUCTURE:
       masterMp3Blob = activeFile;
       setupMasterAudioPlayer(activeFile, originalName, activeFile.size);
 
-      if (isRawAac) {
+      if (isRawMobileAudio && fileSizeMb <= 20) {
+        if (onProgress) onProgress(`Mobile audio (.${ext}) <=20MB. Direct lossless ingest...`, 0.15);
+        isDirectSinglePass = true;
+      } else if (isRawAac) {
         // Raw ADTS .aac stream fast-path (Chromium decodeAudioData does not support raw ADTS)
         if (fileSizeMb <= 15) {
           if (onProgress) onProgress("Raw AAC stream <=15MB. Direct lossless ingest...", 0.15);
