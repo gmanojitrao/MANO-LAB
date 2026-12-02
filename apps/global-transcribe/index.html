@@ -753,8 +753,9 @@
       return healthy.length > 0 ? healthy : pool;
     }
 
-    // High-capacity production models - Highest-accuracy fast 3.5 Flash Lite first
+    // High-capacity production models - Flagship Gemini 3 Flash (minimal thinking = ~3.7s + highest accuracy) first
     const GEMINI_MODELS = [
+      "gemini-3-flash-preview",
       "gemini-3.5-flash-lite",
       "gemini-flash-lite-latest"
     ];
@@ -1511,7 +1512,8 @@ OUTPUT STRICTLY VALID JSON:
                   generationConfig: {
                     temperature: 0.1,
                     maxOutputTokens: 8192,
-                    response_mime_type: "application/json"
+                    response_mime_type: "application/json",
+                    ...(model === "gemini-3-flash-preview" ? { thinkingConfig: { thinkingLevel: "minimal" } } : {})
                   },
                   safetySettings: [
                     { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
@@ -1673,6 +1675,29 @@ OUTPUT STRICTLY VALID JSON:
         } catch (e) {}
       }
 
+      // Robust JSON-turn recovery if response was slightly truncated mid-JSON
+      const jsonTurnRegex = /"speaker"\s*:\s*"((?:[^"\\]|\\.)*)"\s*,\s*"text"\s*:\s*"((?:[^"\\]|\\.)*)"/g;
+      const recoveredTurns = [];
+      let tm;
+      while ((tm = jsonTurnRegex.exec(raw)) !== null) {
+        try {
+          const spk = JSON.parse('"' + tm[1] + '"');
+          const txt = JSON.parse('"' + tm[2] + '"');
+          if (txt && txt.trim().length > 0) {
+            recoveredTurns.push({ speaker: spk, text: txt });
+          }
+        } catch (e) {}
+      }
+      if (recoveredTurns.length > 0) {
+        return {
+          section_index: 1,
+          is_multi_speaker: new Set(recoveredTurns.map(t => t.speaker)).size > 1,
+          speakers_detected: [],
+          dialogue_turns: recoveredTurns,
+          section_summary: "Dialogue recovered"
+        };
+      }
+
       // Plaintext / dialogue turns extraction fallback
       const lines = raw.split('\n').map(l => l.trim()).filter(l => l.length > 0);
       const extractedTurns = [];
@@ -1811,10 +1836,10 @@ SPEAKER LABELS IN TRANSCRIPT: ${uniqueTurnLabels}
 DETECTED SPEAKER CLUES: ${detectedSpeakersList || 'None'}
 
 TRANSCRIPT OPENING & EXCERPT:
-${fullTranscriptText.slice(0, 10000)}
+${fullTranscriptText.length > 12000 ? fullTranscriptText.slice(0, 8000) + '\n...\n' + fullTranscriptText.slice(-4000) : fullTranscriptText}
 
 TASKS:
-1. Unify speaker names across all sections: if a generic label like "Speaker 1", "Speaker 2", "Host", or "Presenter" refers to a named person introduced in the transcript (e.g. "Dr. Pratip Nayak", "Dr. Joel Das"), map it in "speaker_name_map".
+1. Unify speaker names across all sections: if a generic label like "Speaker 1", "Speaker 2", "Unknown Speaker", "Host", or "Presenter" refers to a named person introduced in the transcript (e.g. "Dr. Pratip Nayak", "Dr. Joel Das"), map it in "speaker_name_map".
 2. Create detailed "participant_profiles" (who each speaker is, their title/affiliation/role as mentioned in the audio).
 3. Provide "intelligent_title", "executive_summary", "key_decisions", "action_items", and "speaker_breakdown".
 
@@ -1837,14 +1862,19 @@ JSON STRUCTURE:
         const key = keys[(activeKeyIndex++) % keys.length];
         const model = GEMINI_MODELS[0];
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 12000);
+        const timeoutId = setTimeout(() => controller.abort(), 15000);
         const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           signal: controller.signal,
           body: JSON.stringify({
             contents: [{ parts: [{ text: synthesisPrompt }] }],
-            generationConfig: { temperature: 0.1, maxOutputTokens: 2048, response_mime_type: "application/json" },
+            generationConfig: {
+              temperature: 0.1,
+              maxOutputTokens: 2048,
+              response_mime_type: "application/json",
+              ...(model === "gemini-3-flash-preview" ? { thinkingConfig: { thinkingLevel: "minimal" } } : {})
+            },
             safetySettings: [
               { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
               { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
