@@ -264,10 +264,8 @@
               Section Splitting Interval
             </label>
             <select id="selectSectionInterval" class="w-full text-xs px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white">
-              <option value="0" selected>Turbo Auto (Max 7-Key Parallel • Fastest)</option>
-              <option value="120">2 Minutes per Section (Ultra-Fast WAV)</option>
-              <option value="180">3 Minutes per Section (Instant WAV)</option>
-              <option value="300">5 Minutes per Section (Instant WAV)</option>
+              <option value="300" selected>5 Minutes per Section (Best Quality + Fast 7-Key Parallel WAV)</option>
+              <option value="180">3 Minutes per Section (Faster Parallel WAV)</option>
               <option value="600">10 Minutes per Section (Compact MP3)</option>
             </select>
             <span class="text-[10px] text-slate-400 mt-1 block">Audio is segmented cleanly to eliminate timeouts.</span>
@@ -755,10 +753,10 @@
       return healthy.length > 0 ? healthy : pool;
     }
 
-    // High-capacity production models - Fastest verified 200 OK models only
+    // High-capacity production models - Highest-accuracy fast 3.5 Flash Lite first
     const GEMINI_MODELS = [
-      "gemini-flash-lite-latest",
-      "gemini-3.5-flash-lite"
+      "gemini-3.5-flash-lite",
+      "gemini-flash-lite-latest"
     ];
 
     // ============================================================
@@ -1442,26 +1440,35 @@
     }
 
     function buildGlobalEnglishSectionPrompt(sectionIndex, totalSections, startFormatted, endFormatted, sessionHint) {
-      return `Transcribe Section ${sectionIndex}/${totalSections} (${startFormatted}-${endFormatted}). Context: "${sessionHint || 'Audio/Video'}".
-RULES:
-1. 100% verbatim accuracy: transcribe EVERY spoken word, technical term, and proper noun. Never omit or summarize.
-2. Speaker diarization:
-   - Single speaker: use one clean label (e.g. "Speaker 1" or their name).
-   - Multi-speaker: identify each speaker by real name if spoken (e.g. "Manoj", "Ram") or clean role ("Speaker 1", "Speaker 2").
-   - NEVER put timestamps inside spoken text.
-3. Valid UTF-8 text only.
+      return `You are an elite, publication-grade verbatim transcriptionist and international English speech analyst.
+Transcribe Section ${sectionIndex} of ${totalSections} (${startFormatted} to ${endFormatted}).
+Context Hint: "${sessionHint || 'International Webinar / Discussion'}".
 
-OUTPUT STRICTLY VALID JSON (no duplicate transcript field):
+STRICT QUALITY & VERBATIM RULES (PRIORITY #1):
+1. 100% GENUINE VERBATIM ACCURACY:
+   - Transcribe EVERY single spoken word from start to finish with zero omissions, zero summarizing, and zero paraphrasing.
+   - Preserve natural spoken flow, idioms, emphasis, and exact phrasing.
+   - Capture all academic, technical, geographical, institutional, and regional terms accurately (e.g., university names, frameworks, local terms, acronyms, proper nouns, titles like Dr., Prof.).
+   - Accurately understand diverse international English accents (South Asian/Bangladeshi/Indian, British, Canadian, American, Australian, European, Global ESL).
+2. SPEAKER DIARIZATION & CLEAN NAMING:
+   - Use full speaker names with titles whenever spoken or introduced (e.g., "Dr. Pratip Nayak", "Dr. Joel Das", "Manoj", "Ram").
+   - If a speaker's name is not spoken in this specific section, use a consistent label ("Speaker 1", "Speaker 2", "Moderator", or "Keynote Speaker") so it can be unified across sections.
+   - Group continuous speech by the same speaker into rich, well-punctuated paragraphs—do NOT break every sentence into a separate turn.
+   - NEVER insert timestamps or timecodes (no [00:12], no (01:23)) inside the spoken text or speaker names.
+3. CLEAN UTF-8 ONLY:
+   - Output clean, valid UTF-8 English text with no corrupted characters.
+
+OUTPUT STRICTLY VALID JSON:
 {
   "section_index": ${sectionIndex},
   "is_multi_speaker": true,
   "speakers_detected": [
-    { "id": "Speaker 1", "name_or_role": "Manoj", "accent_region": "English", "voice_characteristics": "Host" }
+    { "id": "Speaker 1", "name_or_role": "Dr. Pratip Nayak", "accent_region": "South Asian / Canadian English", "voice_characteristics": "Moderator / Host" }
   ],
   "dialogue_turns": [
-    { "speaker": "Manoj", "text": "Exact spoken words here." }
+    { "speaker": "Dr. Pratip Nayak", "text": "Full, unabbreviated verbatim paragraph of everything spoken in this turn..." }
   ],
-  "section_summary": "Concise 1-2 sentence summary."
+  "section_summary": "Concise 1-2 sentence summary of topics covered in this section."
 }`;
     }
 
@@ -1486,7 +1493,7 @@ OUTPUT STRICTLY VALID JSON (no duplicate transcript field):
 
             const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`;
             const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 30000); // 30s timeout to prevent hanging
+            const timeoutId = setTimeout(() => controller.abort(), 45000); // 45s timeout for full 5-min verbatim accuracy
 
             let res;
             try {
@@ -1635,7 +1642,7 @@ OUTPUT STRICTLY VALID JSON (no duplicate transcript field):
         }
       }
 
-      const poolSize = Math.min(maxConcurrency, Math.max(keys.length * 2, 14), sections.length);
+      const poolSize = Math.min(maxConcurrency, keys.length, sections.length);
       const workers = [];
       for (let w = 0; w < poolSize; w++) {
         workers.push(worker(w));
@@ -1793,18 +1800,35 @@ OUTPUT STRICTLY VALID JSON (no duplicate transcript field):
         };
       }
 
-      // 2. High-Level AI Synthesis Pass for Executive Insights (fast excerpt + 10s timeout)
-      const synthesisPrompt = `Analyze this transcript (${originalFilename}) and output ONLY valid JSON:
-TRANSCRIPT:
-${fullTranscriptText.slice(0, 8000)}
+      // 2. High-Level AI Synthesis & Cross-Section Speaker Unification Pass
+      const detectedSpeakersList = Array.from(allSpeakersMap.values())
+        .map(s => `${s.name_or_role} (${s.accent_region || 'English'}, ${s.voice_characteristics || 'Speaker'})`)
+        .join('; ');
+      const uniqueTurnLabels = Array.from(new Set(continuousTurns.map(t => t.speaker))).join(', ');
+
+      const synthesisPrompt = `You are an elite editorial analyst. Analyze this transcript (${originalFilename}) and output ONLY valid JSON.
+SPEAKER LABELS IN TRANSCRIPT: ${uniqueTurnLabels}
+DETECTED SPEAKER CLUES: ${detectedSpeakersList || 'None'}
+
+TRANSCRIPT OPENING & EXCERPT:
+${fullTranscriptText.slice(0, 10000)}
+
+TASKS:
+1. Unify speaker names across all sections: if a generic label like "Speaker 1", "Speaker 2", "Host", or "Presenter" refers to a named person introduced in the transcript (e.g. "Dr. Pratip Nayak", "Dr. Joel Das"), map it in "speaker_name_map".
+2. Create detailed "participant_profiles" (who each speaker is, their title/affiliation/role as mentioned in the audio).
+3. Provide "intelligent_title", "executive_summary", "key_decisions", "action_items", and "speaker_breakdown".
 
 JSON STRUCTURE:
 {
   "intelligent_title": "${customTitleHint || 'Global_Meeting_Transcript'}",
+  "speaker_name_map": { "Speaker 1": "Dr. Pratip Nayak" },
+  "participant_profiles": [
+    { "label": "Speaker 1", "name": "Dr. Pratip Nayak", "role": "Host & Moderator", "bio": "Role and affiliation mentioned in the recording." }
+  ],
   "executive_summary": "2-paragraph summary.",
   "key_decisions": ["Decision 1", "Decision 2"],
   "action_items": [{"task": "...", "owner": "...", "timestamp": "", "status": "Pending"}],
-  "speaker_breakdown": [{"name": "...", "accent": "English", "role": "Speaker", "talk_percentage": 50}]
+  "speaker_breakdown": [{"name": "Dr. Pratip Nayak", "accent": "English", "role": "Host", "talk_percentage": 50}]
 }`;
 
       let synthesisResult = null;
@@ -1813,14 +1837,14 @@ JSON STRUCTURE:
         const key = keys[(activeKeyIndex++) % keys.length];
         const model = GEMINI_MODELS[0];
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 6000); // Fast 6s cap so results unlock immediately
+        const timeoutId = setTimeout(() => controller.abort(), 12000);
         const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           signal: controller.signal,
           body: JSON.stringify({
             contents: [{ parts: [{ text: synthesisPrompt }] }],
-            generationConfig: { temperature: 0.1, maxOutputTokens: 1024, response_mime_type: "application/json" },
+            generationConfig: { temperature: 0.1, maxOutputTokens: 2048, response_mime_type: "application/json" },
             safetySettings: [
               { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
               { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
@@ -1835,8 +1859,19 @@ JSON STRUCTURE:
           synthesisResult = parseGeminiJsonResponse(txt);
         }
       } catch (e) {
-        console.warn("Fast synthesis pass fallback:", e.message);
+        console.warn("Synthesis pass fallback:", e.message);
       }
+
+      // Apply cross-section speaker name unification across all turns!
+      const nameMap = synthesisResult?.speaker_name_map || {};
+      if (nameMap && typeof nameMap === 'object') {
+        continuousTurns.forEach(t => {
+          if (nameMap[t.speaker]) {
+            t.speaker = cleanSpeakerName(nameMap[t.speaker]);
+          }
+        });
+      }
+      const unifiedTranscriptText = continuousTurns.map(t => `${t.speaker}: ${t.text}`).join('\n\n');
 
       // Generate instant local summary from section summaries if Stage 4 timed out
       const localSectionSummaries = sections
@@ -1850,8 +1885,9 @@ JSON STRUCTURE:
         "Alignment on deliverables and next phases across team leads."
       ];
       const actionItems = synthesisResult?.action_items || [];
+      const participantProfiles = synthesisResult?.participant_profiles || [];
       const speakerBreakdown = synthesisResult?.speaker_breakdown || Array.from(allSpeakersMap.values()).map(sp => ({
-        name: sp.name_or_role || 'Speaker',
+        name: nameMap[sp.name_or_role] || sp.name_or_role || 'Speaker',
         accent: sp.accent_region || 'English',
         role: sp.voice_characteristics || 'Participant',
         talk_percentage: Math.round(100 / Math.max(1, allSpeakersMap.size))
@@ -1867,9 +1903,10 @@ JSON STRUCTURE:
         summary: executiveSummary,
         decisions: keyDecisions,
         action_items: actionItems,
+        participant_profiles: participantProfiles,
         speakers: speakerBreakdown,
         turns: continuousTurns,
-        master_transcript: fullTranscriptText,
+        master_transcript: unifiedTranscriptText,
         sections: sections.map(s => {
           const turnsText = (s.transcript_data?.dialogue_turns || [])
             .map(t => `${cleanSpeakerName(t.speaker)}: ${cleanDialogueText(t.text)}`)
@@ -1976,7 +2013,7 @@ JSON STRUCTURE:
       const totalBatchFiles = selectedFiles.length;
       batchCompletedSessions = new Array(totalBatchFiles);
       const rawIntervalVal = parseInt(document.getElementById('selectSectionInterval').value);
-      const intervalSec = isNaN(rawIntervalVal) ? 0 : rawIntervalVal;
+      const intervalSec = (isNaN(rawIntervalVal) || rawIntervalVal <= 0) ? 300 : rawIntervalVal;
       const customTitleBase = document.getElementById('inputSessionTitle').value.trim();
 
       const batchContainer = document.getElementById('batchFilesProgressContainer');
@@ -2301,17 +2338,8 @@ JSON STRUCTURE:
           updateSectionCardStatus(1, 'ready', "Intact media ready");
           sectionAudioBlobs = [activeFile];
         } else if (pcmData && pcmData.samples) {
-          const totalDurationSec = pcmData.duration || (pcmData.samples.length / 16000);
-          let effectiveIntervalSec;
-          if (!intervalSec || intervalSec === 0) {
-            // Turbo Auto: split into up to 7 parallel chunks (min 45s) for <=14min, or 120s chunks for longer files
-            effectiveIntervalSec = totalDurationSec <= 840
-              ? Math.max(45, Math.ceil(totalDurationSec / 7))
-              : 120;
-          } else {
-            effectiveIntervalSec = Math.min(intervalSec, 600);
-          }
-          if (onProgress) onProgress(`Slicing audio into ${Math.max(1, Math.round(effectiveIntervalSec / 60))}-min turbo sections...`, 0.28);
+          const effectiveIntervalSec = Math.min(intervalSec || 300, 600);
+          if (onProgress) onProgress(`Slicing audio into ${Math.max(1, Math.round(effectiveIntervalSec / 60))}-min high-context sections...`, 0.28);
 
           sections = sliceSamplesIntoSections(pcmData.samples, 16000, effectiveIntervalSec);
           renderSectionsProgressGrid(sections);
@@ -2364,12 +2392,12 @@ JSON STRUCTURE:
         sectionAudioBlobs = [activeFile];
       }
 
-      // STAGE 3: Parallel Diarization & Transcription (Up to 14 concurrent requests across 7 keys)
+      // STAGE 3: Parallel Diarization & Transcription (1 dedicated key per worker, up to 7 parallel)
       setStageActive(3);
       if (onProgress) onProgress(`Stage 3: Transcribing ${sections.length} section(s) in parallel across 7 keys...`, 0.40);
 
       const sessionHint = customTitle || originalName;
-      await transcribeSectionsInParallel(sections, 14, sessionHint, keyOffset, onProgress);
+      await transcribeSectionsInParallel(sections, 7, sessionHint, keyOffset, onProgress);
 
       // STAGE 4: Synthesis & Merge
       setStageActive(4);
@@ -2940,7 +2968,14 @@ JSON STRUCTURE:
     </tbody>
   </table>
 
-  <h2>4. Participant & Accent Roster</h2>
+  <h2>4. Participant Identification</h2>
+  ${(session.participant_profiles && session.participant_profiles.length > 0) ? `
+    <div style="margin-bottom: 14pt;">
+      ${session.participant_profiles.map(p => `
+        <p style="margin-bottom: 6pt;"><strong>${escapeHtml(p.label || 'Speaker')} — ${escapeHtml(p.name || 'Participant')} (${escapeHtml(p.role || 'Speaker')}):</strong> ${escapeHtml(p.bio || '')}</p>
+      `).join('')}
+    </div>
+  ` : ''}
   <table>
     <thead>
       <tr>
@@ -3018,9 +3053,9 @@ ${(session.action_items || []).map(a => `| ${a.task} | **${a.owner || 'Unassigne
 
 ---
 
-## 4. Participant & Accent Breakdown
+## 4. Participant Identification
 
-| Speaker Name | Regional Accent | Role / Voice | Talk Time |
+${(session.participant_profiles && session.participant_profiles.length > 0) ? session.participant_profiles.map(p => `- **${p.label || 'Speaker'} — ${p.name || 'Participant'} (${p.role || 'Speaker'}):** ${p.bio || ''}`).join('\n') + '\n\n' : ''}| Speaker Name | Regional Accent | Role / Voice | Talk Time |
 | :--- | :--- | :--- | :--- |
 ${(session.speakers || []).map(s => `| **${s.name}** | ${s.accent} | ${s.role} | ${s.talk_percentage}% |`).join('\n')}
 
