@@ -2455,6 +2455,7 @@ JSON STRUCTURE:
       const session = await synthesizeAndMergeAllSections(sections, originalName, customTitle);
       session.folderCategory = folderGroup;
       session.masterAudioBlob = fileMasterBlob || masterMp3Blob;
+      session.sectionAudioBlobs = sections.map(s => s.audioBlob).filter(Boolean);
       return session;
     }
 
@@ -2486,13 +2487,21 @@ JSON STRUCTURE:
         if (batchBox) batchBox.classList.add('hidden');
       }
 
-      displaySessionResults(currentSession || sessions[0]);
+      const active = currentSession || sessions[0];
+      if (active) {
+        masterMp3Blob = active.masterAudioBlob || masterMp3Blob;
+        if (active.sectionAudioBlobs && active.sectionAudioBlobs.length > 0) {
+          sectionAudioBlobs = active.sectionAudioBlobs;
+        }
+      }
+      displaySessionResults(active);
     }
 
     function switchActiveSessionFromBatch(index) {
       if (batchCompletedSessions && batchCompletedSessions[index]) {
         currentSession = batchCompletedSessions[index];
         masterMp3Blob = currentSession.masterAudioBlob || null;
+        sectionAudioBlobs = currentSession.sectionAudioBlobs || [];
         displayBatchResults(batchCompletedSessions);
       }
     }
@@ -2904,9 +2913,14 @@ JSON STRUCTURE:
       };
 
       if (window.html2pdf) {
-        html2pdf().set(opt).from(printContainer).save().then(() => {
-          printContainer.classList.add('hidden');
-        });
+        html2pdf().set(opt).from(printContainer).save()
+          .catch(err => {
+            console.warn("PDF generation fallback to print:", err);
+            window.print();
+          })
+          .finally(() => {
+            printContainer.classList.add('hidden');
+          });
       } else {
         window.print();
         printContainer.classList.add('hidden');
@@ -3156,6 +3170,13 @@ ${(session.turns || []).map(t => {
           <h2 style="color: #4338ca; margin-top: 15px;">Key Decisions</h2>
           <ul>${(session.decisions || []).map(d => `<li>${escapeHtml(d)}</li>`).join('')}</ul>
 
+          ${(session.participant_profiles && session.participant_profiles.length > 0) ? `
+            <h2 style="color: #4338ca; margin-top: 15px;">Participant Identification</h2>
+            ${session.participant_profiles.map(p => `
+              <p style="margin-bottom: 6px;"><strong>${escapeHtml(p.label || 'Speaker')} — ${escapeHtml(p.name || 'Participant')} (${escapeHtml(p.role || 'Speaker')}):</strong> ${escapeHtml(p.bio || '')}</p>
+            `).join('')}
+          ` : ''}
+
           <h2 style="color: #4338ca; margin-top: 18px; border-bottom: 1.5px solid #cbd5e1; padding-bottom: 4px;">Master Transcript</h2>
           ${(session.turns || []).map(t => {
             const spk = escapeHtml(cleanSpeakerName(t.speaker));
@@ -3191,7 +3212,8 @@ ${(session.turns || []).map(t => {
         // Strip out binary blobs so it never exceeds localStorage 5MB quota or causes QuotaExceededError
         const lightweight = {
           ...session,
-          masterAudioBlob: null
+          masterAudioBlob: null,
+          sectionAudioBlobs: null
         };
         filtered.unshift(lightweight);
         // Keep up to 15 latest sessions in storage
