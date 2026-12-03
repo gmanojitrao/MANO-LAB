@@ -264,8 +264,8 @@
               Section Splitting Interval
             </label>
             <select id="selectSectionInterval" class="w-full text-xs px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white">
-              <option value="300" selected>5 Minutes per Section (Best Quality + Fast 7-Key Parallel WAV)</option>
-              <option value="180">3 Minutes per Section (Faster Parallel WAV)</option>
+              <option value="180" selected>3 Minutes per Section (Fastest + High Context 7-Key Parallel)</option>
+              <option value="300">5 Minutes per Section (Extended Context WAV)</option>
               <option value="600">10 Minutes per Section (Compact MP3)</option>
             </select>
             <span class="text-[10px] text-slate-400 mt-1 block">Audio is segmented cleanly to eliminate timeouts.</span>
@@ -1465,7 +1465,8 @@ STRICT QUALITY & VERBATIM RULES (PRIORITY #1):
    - If a speaker's name is not spoken in this specific section, use a consistent label ("Speaker 1", "Speaker 2", "Moderator", or "Keynote Speaker") so it can be unified across sections.
    - Group continuous speech by the same speaker into rich, well-punctuated paragraphs—do NOT break every sentence into a separate turn.
    - NEVER insert timestamps or timecodes (no [00:12], no (01:23)) inside the spoken text or speaker names.
-3. CLEAN UTF-8 ONLY:
+3. CLEAN UTF-8 & ZERO HALLUCINATION:
+   - ONLY transcribe actual speech heard in the audio. If a section is silent or has no intelligible speech, return "dialogue_turns": []. NEVER invent or fabricate dialogue.
    - Output clean, valid UTF-8 English text with no corrupted characters.
 
 OUTPUT STRICTLY VALID JSON:
@@ -1503,7 +1504,7 @@ OUTPUT STRICTLY VALID JSON:
 
             const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`;
             const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 45000); // 45s timeout for full 5-min verbatim accuracy
+            const timeoutId = setTimeout(() => controller.abort(), 120000); // 120s timeout so long sections never abort mid-generation
 
             let res;
             try {
@@ -2057,7 +2058,7 @@ JSON STRUCTURE:
       const totalBatchFiles = selectedFiles.length;
       batchCompletedSessions = new Array(totalBatchFiles);
       const rawIntervalVal = parseInt(document.getElementById('selectSectionInterval').value);
-      const intervalSec = (isNaN(rawIntervalVal) || rawIntervalVal <= 0) ? 300 : rawIntervalVal;
+      const intervalSec = (isNaN(rawIntervalVal) || rawIntervalVal <= 0) ? 180 : rawIntervalVal;
       const customTitleBase = document.getElementById('inputSessionTitle').value.trim();
 
       const batchContainer = document.getElementById('batchFilesProgressContainer');
@@ -2386,7 +2387,7 @@ JSON STRUCTURE:
           updateSectionCardStatus(1, 'ready', "Intact media ready");
           sectionAudioBlobs = [activeFile];
         } else if (pcmData && pcmData.samples) {
-          const effectiveIntervalSec = Math.min(intervalSec || 300, 600);
+          const effectiveIntervalSec = Math.min(intervalSec || 180, 600);
           if (onProgress) onProgress(`Slicing audio into ${Math.max(1, Math.round(effectiveIntervalSec / 60))}-min high-context sections...`, 0.28);
 
           sections = sliceSamplesIntoSections(pcmData.samples, 16000, effectiveIntervalSec);
