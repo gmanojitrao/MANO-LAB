@@ -1876,6 +1876,7 @@
       if (!whisperText || !groqKey) return null;
       const prompt = `You are a field interview diarization expert.
 Given this verbatim Whisper Large v3 Turbo transcript of an interview (Artisan hint: "${artisanHint || 'Artisan'}", Section: "${sectionHint || 'Interview'}"), split it into accurate speaker turns ("Interviewer" vs "Artisan") WITHOUT altering or omitting a single spoken word.
+CRITICAL: Keep "native_text" STRICTLY in the ORIGINAL SPOKEN LANGUAGE and script (e.g. Hindi in Devanagari देवनागरी, Bengali in বাংলা). NEVER translate Hindi/Indic speech into English inside "native_text".
 Also detect artisan_name and interviewer_name if spoken.
 OUTPUT STRICTLY VALID JSON:
 {
@@ -1911,36 +1912,44 @@ ${whisperText.slice(0, 12000)}`;
 
     async function callGroqWhisperTurbo(audioBlob, groqKey, filename = 'audio.wav') {
       if (!groqKey || !groqKey.trim()) return null;
-      try {
-        const fd = new FormData();
-        fd.append('file', audioBlob, filename);
-        fd.append('model', 'whisper-large-v3-turbo');
-        fd.append('response_format', 'verbose_json');
-        fd.append('temperature', '0');
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          if (attempt > 0) await new Promise(r => setTimeout(r, attempt * 3500));
+          const fd = new FormData();
+          fd.append('file', audioBlob, filename);
+          fd.append('model', 'whisper-large-v3-turbo');
+          fd.append('response_format', 'verbose_json');
+          fd.append('temperature', '0');
+          fd.append('prompt', 'यह एक शिल्पकार (Artisan) और साक्षात्कारकर्ता (Interviewer) के बीच मूल भाषा (हिंदी देवनागरी / বাংলা / தமிழ் / English) में साक्षात्कार है। कृपया मूल भाषा में ही लिखें।');
 
-        const controller = new AbortController();
-        const tid = setTimeout(() => controller.abort(), 45000);
-        const resp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
-          method: 'POST',
-          headers: { 'Authorization': `Bearer ${groqKey.trim()}` },
-          signal: controller.signal,
-          body: fd
-        }).finally(() => clearTimeout(tid));
+          const controller = new AbortController();
+          const tid = setTimeout(() => controller.abort(), 60000);
+          const resp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${groqKey.trim()}` },
+            signal: controller.signal,
+            body: fd
+          }).finally(() => clearTimeout(tid));
 
-        if (!resp.ok) {
-          console.warn('Groq Whisper notice:', resp.status);
-          return null;
+          if (resp.status === 429 || resp.status === 503) {
+            console.warn(`Groq Whisper rate-limit (${resp.status}), retrying...`);
+            continue;
+          }
+          if (!resp.ok) {
+            console.warn('Groq Whisper notice:', resp.status);
+            return null;
+          }
+          const data = await resp.json();
+          return {
+            text: sanitizeTranscriptString(data.text || ''),
+            language: data.language || '',
+            segments: Array.isArray(data.segments) ? data.segments : []
+          };
+        } catch (e) {
+          console.warn('Groq Whisper Turbo attempt warning:', e.message);
         }
-        const data = await resp.json();
-        return {
-          text: sanitizeTranscriptString(data.text || ''),
-          language: data.language || '',
-          segments: Array.isArray(data.segments) ? data.segments : []
-        };
-      } catch (e) {
-        console.warn('Groq Whisper Turbo fallback skip:', e.message);
-        return null;
       }
+      return null;
     }
 
     async function transcribeWithGroq(file, groqKey) {
@@ -1979,8 +1988,9 @@ ${whisperText.slice(0, 12000)}`;
       return `You are an elite, publication-grade verbatim field interview transcription engine for craft and ethnographic documentation.
 ${highPrecision ? 'HIGH-PRECISION RE-TRANSCRIPTION MODE: Listen with maximum acoustic scrutiny to every syllable, whisper, overlapping voice, and background-noise passage.' : 'Listen attentively to every single second of the provided audio recording.'}
 
-STAGE 1 OBJECTIVE — TRANSCRIBE ONLY (NATIVE SPOKEN LANGUAGE):
-Focus 100% on accurate, complete verbatim transcription in the original spoken language first. Do NOT translate here.
+STAGE 1 OBJECTIVE — TRANSCRIBE ONLY IN THE ACTUAL SPOKEN LANGUAGE:
+Focus 100% on accurate, complete verbatim transcription in the ORIGINAL SPOKEN LANGUAGE first.
+CRITICAL: NEVER translate Hindi/Indic speech into English in "native_text"! If they speak Hindi, write Devanagari (देवनागरी). If they speak Bengali, write Bengali (বাংলা). Only write English if they are actually speaking English.
 NEVER skip, condense, or summarize a single word. Capture every question, answer, and short affirmation ("हाँ", "जी", "ठीक है", "Yes", "No").
 
 STRICT SPEAKER ATTRIBUTION (MANDATORY FOR EVERY TURN):
@@ -2311,7 +2321,6 @@ ${JSON.stringify(payload)}`;
           sec.quality_issues = [...new Set(secIssues)];
           sec.attention_reason = secReasons.join(' ') || (sec.turns.length === 0 ? 'No clear speech captured in this 5-minute section; please listen and verify.' : '');
           sec.native_text = formatTurnsToText(sec.turns, 'native_text');
-          sec.subApiBlobs = null; // Free internal sub-blobs
           completedTranscribe++;
           if (onProgress) {
             onProgress(`Stage 1 (Transcribed): Section ${completedTranscribe}/${subSections.length} done`, 0.08 + (completedTranscribe / subSections.length) * 0.57);
@@ -2322,6 +2331,43 @@ ${JSON.stringify(payload)}`;
       const tWorkers = [];
       for (let w = 0; w < maxWorkers; w++) tWorkers.push(transcribeSectionWorker());
       await Promise.all(tWorkers);
+
+      // Sequential recovery pass for any 5-min section that returned 0 turns due to rate limits
+      const emptySections = subSections.filter(s => !s.turns || s.turns.length === 0);
+      if (emptySections.length > 0) {
+        const groqKey = getActiveGroqKey();
+        for (const sec of emptySections) {
+          if (onProgress) onProgress(`Recovering Section ${sec.section_idx}/${subSections.length} (${sec.start_formatted}-${sec.end_formatted})...`, 0.65);
+          await new Promise(r => setTimeout(r, 2000));
+          const apiBlobs = (sec.subApiBlobs && sec.subApiBlobs.length > 0) ? sec.subApiBlobs : [sec.audioBlob];
+          const recTurns = [];
+          for (let bIdx = 0; bIdx < apiBlobs.length; bIdx++) {
+            const chunkBlob = apiBlobs[bIdx];
+            let wRef = '';
+            if (groqKey) {
+              const wRes = await callGroqWhisperTurbo(chunkBlob, groqKey, `recover_${sec.section_idx}_${bIdx + 1}.wav`);
+              if (wRes && wRes.text) wRef = wRes.text;
+            }
+            const b64 = await blobToBase64(chunkBlob);
+            const filePart = { inline_data: { mime_type: sec.audioMimeType, data: b64 } };
+            const prompt = buildAudioTranscriptionPrompt(artisanHint, sectionHint, true, `5-min section ${sec.section_idx}`, true, wRef);
+            let res = await callGeminiContent(activeKey, prompt, filePart, true, true);
+            let partTurns = normalizeParsedTurns(res);
+            if (partTurns.length === 0 && wRef && groqKey) {
+              res = await diarizeWhisperWithGroqLLM(wRef, groqKey, artisanHint, sectionHint);
+              partTurns = normalizeParsedTurns(res);
+            }
+            recTurns.push(...partTurns);
+          }
+          if (recTurns.length > 0) {
+            sec.turns = recTurns;
+            sec.native_text = formatTurnsToText(sec.turns, 'native_text');
+            sec.quality_status = 'good';
+            sec.attention_reason = '';
+          }
+        }
+      }
+      subSections.forEach(s => { s.subApiBlobs = null; });
 
       // Check if entire file failed to yield any speech
       const totalTurns = subSections.reduce((sum, s) => sum + s.turns.length, 0);
