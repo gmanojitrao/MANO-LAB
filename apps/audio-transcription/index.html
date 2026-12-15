@@ -1641,6 +1641,10 @@
 
       // Filter out truly exhausted daily keys (only when Google explicitly returns per-day exhaustion)
       const validPool = keys.filter(k => !EXHAUSTED_DAILY_KEYS.has(k));
+      if (validPool.length === 0 && getActiveGroqKey()) {
+        // All Gemini keys are exhausted today; skip immediately so Groq Whisper + GPT-OSS-120B handles it in ~2s!
+        return isSegment ? { detected_language: 'Hindi / Indic', is_multi_speaker: false, artisan_name: '', section_name: '', turns: [], native_transcript: '', english_transcript: '' } : { detected_language: 'Hindi / Indic', is_multi_speaker: false, artisan_name: '', section_name: '', turns: [], native_transcript: '', english_transcript: '' };
+      }
       let candidateKeys = validPool.length > 0 ? validPool : keys;
 
       // Rotate pool starting index to balance requests evenly across all active keys
@@ -1790,7 +1794,12 @@
       }
       if (keys.length === 0) return '';
 
-      keys.sort((a, b) => (EXHAUSTED_DAILY_KEYS.has(a) ? 1 : 0) - (EXHAUSTED_DAILY_KEYS.has(b) ? 1 : 0));
+      const validTransKeys = keys.filter(k => !EXHAUSTED_DAILY_KEYS.has(k));
+      if (validTransKeys.length === 0 && getActiveGroqKey()) {
+        const gRes = await callGroqChatLLM(prompt, getActiveGroqKey(), jsonMode);
+        if (gRes) return gRes;
+      }
+      keys = validTransKeys.length > 0 ? validTransKeys : keys;
       if (keys.length > 1) {
         const offset = (geminiKeyRotationIndex++) % keys.length;
         keys = [...keys.slice(offset), ...keys.slice(0, offset)];
@@ -1848,28 +1857,42 @@
 
     async function callGroqChatLLM(prompt, groqKey, jsonMode = false) {
       if (!groqKey) return '';
-      try {
-        const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${groqKey}`
-          },
-          body: JSON.stringify({
-            model: 'llama-3.3-70b-versatile',
-            temperature: 0.1,
-            max_tokens: 4096,
-            ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
-            messages: [{ role: 'user', content: prompt }]
-          })
-        });
-        if (!resp.ok) return '';
-        const d = await resp.json();
-        return (d.choices?.[0]?.message?.content || '').trim();
-      } catch (e) {
-        console.warn('Groq LLM fallback error:', e.message);
-        return '';
+      const groqModels = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'];
+      for (const gm of groqModels) {
+        try {
+          const controller = new AbortController();
+          const tid = setTimeout(() => controller.abort(), 45000);
+          const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${groqKey}`
+            },
+            signal: controller.signal,
+            body: JSON.stringify({
+              model: gm,
+              temperature: 0.1,
+              max_tokens: 4096,
+              ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
+              messages: [{ role: 'user', content: prompt }]
+            })
+          }).finally(() => clearTimeout(tid));
+          if (resp.status === 429 || resp.status === 503) {
+            await new Promise(r => setTimeout(r, 1500));
+            continue;
+          }
+          if (!resp.ok) {
+            console.warn(`Groq LLM [${gm}] notice:`, resp.status);
+            continue;
+          }
+          const d = await resp.json();
+          const content = (d.choices?.[0]?.message?.content || '').trim();
+          if (content) return content;
+        } catch (e) {
+          console.warn(`Groq LLM [${gm}] error:`, e.message);
+        }
       }
+      return '';
     }
 
     async function diarizeWhisperWithGroqLLM(whisperText, groqKey, artisanHint = '', sectionHint = '') {
@@ -1912,15 +1935,16 @@ ${whisperText.slice(0, 12000)}`;
 
     async function callGroqWhisperTurbo(audioBlob, groqKey, filename = 'audio.wav') {
       if (!groqKey || !groqKey.trim()) return null;
+      const whisperModels = ['whisper-large-v3-turbo', 'whisper-large-v3'];
       for (let attempt = 0; attempt < 3; attempt++) {
+        const wModel = whisperModels[attempt < 2 ? 0 : 1];
         try {
-          if (attempt > 0) await new Promise(r => setTimeout(r, attempt * 3500));
+          if (attempt > 0) await new Promise(r => setTimeout(r, attempt * 2500));
           const fd = new FormData();
           fd.append('file', audioBlob, filename);
-          fd.append('model', 'whisper-large-v3-turbo');
+          fd.append('model', wModel);
           fd.append('response_format', 'verbose_json');
           fd.append('temperature', '0');
-          fd.append('prompt', 'यह एक शिल्पकार (Artisan) और साक्षात्कारकर्ता (Interviewer) के बीच मूल भाषा (हिंदी देवनागरी / বাংলা / தமிழ் / English) में साक्षात्कार है। कृपया मूल भाषा में ही लिखें।');
 
           const controller = new AbortController();
           const tid = setTimeout(() => controller.abort(), 60000);
@@ -1932,12 +1956,12 @@ ${whisperText.slice(0, 12000)}`;
           }).finally(() => clearTimeout(tid));
 
           if (resp.status === 429 || resp.status === 503) {
-            console.warn(`Groq Whisper rate-limit (${resp.status}), retrying...`);
+            console.warn(`Groq Whisper [${wModel}] rate-limit (${resp.status}), retrying...`);
             continue;
           }
           if (!resp.ok) {
-            console.warn('Groq Whisper notice:', resp.status);
-            return null;
+            console.warn(`Groq Whisper [${wModel}] notice:`, resp.status);
+            continue;
           }
           const data = await resp.json();
           return {
@@ -1946,7 +1970,7 @@ ${whisperText.slice(0, 12000)}`;
             segments: Array.isArray(data.segments) ? data.segments : []
           };
         } catch (e) {
-          console.warn('Groq Whisper Turbo attempt warning:', e.message);
+          console.warn(`Groq Whisper [${wModel}] attempt warning:`, e.message);
         }
       }
       return null;
