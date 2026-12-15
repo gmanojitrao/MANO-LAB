@@ -1665,10 +1665,11 @@
 
       let lastError = null;
 
-      // Up to 3 rotating key attempts (fast rotation without 42-call hang)
-      const maxAttempts = Math.min(3, Math.max(1, candidateKeys.length));
+      // Try all candidate keys so healthy keys (#2, #3, etc.) are never skipped
+      const maxAttempts = Math.max(1, candidateKeys.length);
       for (let attempt = 0; attempt < maxAttempts; attempt++) {
         const k = candidateKeys[attempt % candidateKeys.length];
+        let key429Count = 0;
         for (const m of fallbackModels) {
             try {
               // Gentle 150ms inter-request pacing
@@ -1714,11 +1715,11 @@
                   break; // Move to next key
                 }
 
-                // If momentary rate limit (429) or high demand (503):
+                // If momentary rate limit (429) or high demand (503) on this model, try next model on same key!
                 if (res.status === 429 || res.status === 503 || msg.includes('429') || msg.includes('quota') || msg.includes('high demand')) {
-                  console.warn(`Temporary throttle on key ${k.slice(0, 6)}... (${msg}). Rotating to next key in pool.`);
-                  await new Promise(r => setTimeout(r, 1000));
-                  break; // Move to next key in rotation pool
+                  key429Count++;
+                  console.warn(`[${m}] throttle on key ${k.slice(0, 6)}... (${msg}). Trying next model...`);
+                  continue;
                 }
 
                 throw new Error(`[${m}] ${msg}`);
@@ -1749,10 +1750,13 @@
             } catch (e) {
               lastError = e;
               console.warn(`Model ${m} with key ${k.slice(0, 6)}...: `, e.message);
-              if (e.message.includes('API key not valid') || e.message.includes('quota') || e.message.includes('429')) {
+              if (e.message.includes('API key not valid')) {
                 break; // Jump to next key
               }
             }
+        }
+        if (key429Count >= fallbackModels.length) {
+          EXHAUSTED_DAILY_KEYS.add(k);
         }
       }
 
@@ -1834,7 +1838,75 @@
           }
         }
       }
+      const groqKey = getActiveGroqKey();
+      if (groqKey) {
+        const gRes = await callGroqChatLLM(prompt, groqKey, jsonMode);
+        if (gRes) return gRes;
+      }
       return '';
+    }
+
+    async function callGroqChatLLM(prompt, groqKey, jsonMode = false) {
+      if (!groqKey) return '';
+      try {
+        const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${groqKey}`
+          },
+          body: JSON.stringify({
+            model: 'llama-3.3-70b-versatile',
+            temperature: 0.1,
+            max_tokens: 4096,
+            ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
+            messages: [{ role: 'user', content: prompt }]
+          })
+        });
+        if (!resp.ok) return '';
+        const d = await resp.json();
+        return (d.choices?.[0]?.message?.content || '').trim();
+      } catch (e) {
+        console.warn('Groq LLM fallback error:', e.message);
+        return '';
+      }
+    }
+
+    async function diarizeWhisperWithGroqLLM(whisperText, groqKey, artisanHint = '', sectionHint = '') {
+      if (!whisperText || !groqKey) return null;
+      const prompt = `You are a field interview diarization expert.
+Given this verbatim Whisper Large v3 Turbo transcript of an interview (Artisan hint: "${artisanHint || 'Artisan'}", Section: "${sectionHint || 'Interview'}"), split it into accurate speaker turns ("Interviewer" vs "Artisan") WITHOUT altering or omitting a single spoken word.
+Also detect artisan_name and interviewer_name if spoken.
+OUTPUT STRICTLY VALID JSON:
+{
+  "detected_language": "Hindi / English",
+  "is_multi_speaker": true,
+  "artisan_name": "",
+  "interviewer_name": "",
+  "quality_status": "good",
+  "quality_issues": [],
+  "attention_reason": "",
+  "turns": [
+    { "speaker": "Interviewer", "native_text": "..." },
+    { "speaker": "Artisan", "native_text": "..." }
+  ]
+}
+
+WHISPER TRANSCRIPT:
+${whisperText.slice(0, 12000)}`;
+      const raw = await callGroqChatLLM(prompt, groqKey, true);
+      const parsed = extractJsonFromResponse(raw);
+      if (parsed && Array.isArray(parsed.turns) && parsed.turns.length > 0) return parsed;
+      return {
+        detected_language: 'Detected Audio',
+        is_multi_speaker: false,
+        artisan_name: '',
+        interviewer_name: '',
+        quality_status: 'needs_attention',
+        quality_issues: ['Single-role fallback'],
+        attention_reason: 'Transcribed via Whisper Large v3 Turbo; please verify Interviewer vs Artisan speaker labels.',
+        turns: [{ speaker: 'Artisan', native_text: whisperText }]
+      };
     }
 
     async function callGroqWhisperTurbo(audioBlob, groqKey, filename = 'audio.wav') {
@@ -2007,7 +2079,7 @@ Translate ONLY from the provided transcribed text below (turn by turn, 1-to-1) i
 RULES:
 1. Translate each turn accurately into natural, faithful English without skipping, adding, or summarizing any word.
 2. Preserve the exact "idx" and "speaker" ("Interviewer" or "Artisan") for every single turn.
-3. Output STRICTLY a valid JSON array: [{"idx":0,"speaker":"Interviewer","english_text":"..."}]
+3. Output STRICTLY valid JSON: {"turns":[{"idx":0,"speaker":"Interviewer","english_text":"..."}]}
 
 TRANSCRIBED TURNS (${detectedLang || 'Original Language'}):
 ${JSON.stringify(payload)}`;
@@ -2209,7 +2281,15 @@ ${JSON.stringify(payload)}`;
             const whisperRef = (wRes && wRes.text) ? wRes.text : '';
             const prompt = buildAudioTranscriptionPrompt(artisanHint, sectionHint, subSections.length > 1 || apiBlobs.length > 1, segInfo, false, whisperRef);
 
-            const res = await callGeminiContent(activeKey, prompt, filePart, subSections.length > 1 || apiBlobs.length > 1, false);
+            let res = await callGeminiContent(activeKey, prompt, filePart, subSections.length > 1 || apiBlobs.length > 1, false);
+            let partTurns = normalizeParsedTurns(res);
+
+            // If Gemini returned empty (e.g. quota/429) but Whisper Large v3 Turbo succeeded, diarize Whisper via Groq LLM!
+            if (partTurns.length === 0 && whisperRef && groqKey) {
+              res = await diarizeWhisperWithGroqLLM(whisperRef, groqKey, artisanHint, sectionHint);
+              partTurns = normalizeParsedTurns(res);
+            }
+
             if (res) {
               if (res.detected_language) detectedLanguage = res.detected_language;
               if (res.is_multi_speaker) isMultiSpeaker = true;
@@ -2219,7 +2299,6 @@ ${JSON.stringify(payload)}`;
               if (res.interviewer_name && !/^(interviewer|unknown|speaker)$/i.test(res.interviewer_name.trim())) {
                 aiDetectedInterviewer = aiDetectedInterviewer || res.interviewer_name.trim();
               }
-              const partTurns = normalizeParsedTurns(res);
               combinedSecTurns.push(...partTurns);
               if (res.quality_status === 'needs_attention') secNeedsAttn = true;
               if (Array.isArray(res.quality_issues)) secIssues.push(...res.quality_issues);
