@@ -494,13 +494,14 @@
 
         <!-- Bulk Speaker Reassignment Toolbar -->
         <div class="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             <button type="button" onclick="toggleSelectAllModalTurns(true)" class="px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 cursor-pointer">Select All</button>
             <button type="button" onclick="toggleSelectAllModalTurns(false)" class="px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold text-slate-500 dark:text-slate-400 hover:bg-slate-100 cursor-pointer">Clear</button>
             <span class="text-slate-400 hidden sm:inline">|</span>
-            <span class="font-bold text-slate-600 dark:text-slate-300">Bulk Assign Selected:</span>
+            <span class="font-bold text-slate-600 dark:text-slate-300">Assign (Checked or All in Section):</span>
             <button type="button" onclick="bulkAssignSelectedSpeaker('Artisan')" class="px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-950/60 dark:hover:bg-emerald-900 text-emerald-800 dark:text-emerald-300 font-bold cursor-pointer">🎨 Set as Artisan</button>
             <button type="button" onclick="bulkAssignSelectedSpeaker('Interviewer')" class="px-2.5 py-1 rounded-lg bg-indigo-100 hover:bg-indigo-200 dark:bg-indigo-950/60 dark:hover:bg-indigo-900 text-indigo-800 dark:text-indigo-300 font-bold cursor-pointer">🎙️ Set as Interviewer</button>
+            <button type="button" onclick="swapSectionSpeakers()" class="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/60 dark:hover:bg-amber-900 text-amber-800 dark:text-amber-300 font-bold cursor-pointer" title="Swap Interviewer and Artisan on all turns in this section">🔄 Swap Roles</button>
           </div>
           <div class="flex items-center gap-2">
             <button type="button" onclick="copyModalColumn('native')" class="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer">
@@ -549,9 +550,11 @@
         </button>
       </div>
       <div id="speakerConfirmList" class="flex-1 overflow-y-auto custom-scrollbar space-y-3 pr-1"></div>
-      <div class="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
-        <span class="text-[11px] text-slate-500 dark:text-slate-400">Fields highlighted in amber could not be auto-detected—please fill them in.</span>
-        <button type="button" onclick="applyConfirmedSpeakerNames()" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-extrabold text-xs shadow-md transition cursor-pointer">
+      <div class="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <button type="button" onclick="applyFirstNamesToAllFiles()" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs transition cursor-pointer">
+          Apply First Row Names to All Sections/Files
+        </button>
+        <button type="button" onclick="applyConfirmedSpeakerNames()" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-extrabold text-xs shadow-md transition cursor-pointer ml-auto">
           Confirm Names & Finalize
         </button>
       </div>
@@ -3014,6 +3017,14 @@ ${JSON.stringify(payload)}`;
 
       renderModalSectionTabs(sections);
 
+      // Update header subtitle with confirmed Artisan & Interviewer names
+      const artName = track.artisan_name || 'Artisan';
+      const intName = track.interviewer_name || 'Interviewer';
+      const subTitleEl = document.getElementById('modalArtisanSubtitle');
+      if (subTitleEl) {
+        subTitleEl.textContent = `Artisan: ${artName} • Interviewer: ${intName} • Section ${sub.section_idx} (${sub.start_formatted} - ${sub.end_formatted})`;
+      }
+
       // Update 5-min audio player
       const badge = document.getElementById('modalSectionTimeBadge');
       if (badge) badge.textContent = `${sub.start_formatted} - ${sub.end_formatted}`;
@@ -3053,7 +3064,7 @@ ${JSON.stringify(payload)}`;
         }
       }
 
-      renderSideBySideTurns(sub);
+      renderSideBySideTurns(sub, track);
 
       // Keep legacy hidden containers synced for copyModalColumn()
       const nativeContainer = document.getElementById('modalNativeContent');
@@ -3063,9 +3074,16 @@ ${JSON.stringify(payload)}`;
       if (window.lucide) lucide.createIcons();
     }
 
-    function renderSideBySideTurns(sub) {
+    function renderSideBySideTurns(sub, track = null) {
       const container = document.getElementById('modalSideBySideTurns');
       if (!container) return;
+
+      if (!track) {
+        const sections = getModalTrackSections();
+        track = sections[currentModalSectionIndex] || {};
+      }
+      const artLabel = (track.artisan_name && track.artisan_name !== 'Artisan') ? `${track.artisan_name} (Artisan)` : 'Artisan';
+      const intLabel = (track.interviewer_name && track.interviewer_name !== 'Interviewer') ? `${track.interviewer_name} (Interviewer)` : 'Interviewer';
 
       const turns = sub.turns || [];
       if (turns.length === 0) {
@@ -3088,8 +3106,8 @@ ${JSON.stringify(payload)}`;
               </label>
               <div class="flex items-center gap-2">
                 <select onchange="changeTurnSpeaker(${idx}, this.value)" class="text-xs font-extrabold px-2.5 py-1 rounded-lg border ${pillClass} focus:outline-none cursor-pointer">
-                  <option value="Interviewer" ${isInterviewer ? 'selected' : ''}>🎙️ Interviewer</option>
-                  <option value="Artisan" ${!isInterviewer ? 'selected' : ''}>🎨 Artisan</option>
+                  <option value="Interviewer" ${isInterviewer ? 'selected' : ''}>🎙️ ${escapeHTML(intLabel)}</option>
+                  <option value="Artisan" ${!isInterviewer ? 'selected' : ''}>🎨 ${escapeHTML(artLabel)}</option>
                 </select>
               </div>
             </div>
@@ -3130,7 +3148,7 @@ ${JSON.stringify(payload)}`;
 
       sub.turns[turnIdx].speaker = normalizeSpeakerRole(newSpeaker);
       saveCurrentModalEdits(false);
-      renderSideBySideTurns(sub);
+      renderSideBySideTurns(sub, track);
     }
 
     function toggleSelectAllModalTurns(checked) {
@@ -3142,23 +3160,39 @@ ${JSON.stringify(payload)}`;
       const track = sections[currentModalSectionIndex];
       if (!track) return;
       const sub = ensureTrackSubSections(track)[currentModalSubIndex];
-      if (!sub) return;
+      if (!sub || !sub.turns) return;
 
       const selectedIdxs = [];
       document.querySelectorAll('.modal-turn-checkbox:checked').forEach(cb => {
         selectedIdxs.push(parseInt(cb.getAttribute('data-turn-idx'), 10));
       });
-      if (selectedIdxs.length === 0) {
-        alert("Please check one or more turns first to bulk-assign their speaker.");
-        return;
-      }
 
       const norm = normalizeSpeakerRole(role);
-      selectedIdxs.forEach(idx => {
-        if (sub.turns[idx]) sub.turns[idx].speaker = norm;
+      if (selectedIdxs.length > 0) {
+        selectedIdxs.forEach(idx => {
+          if (sub.turns[idx]) sub.turns[idx].speaker = norm;
+        });
+      } else {
+        // If no checkboxes are checked, apply directly to all turns in this 5-min section
+        sub.turns.forEach(t => { t.speaker = norm; });
+      }
+      saveCurrentModalEdits(false);
+      renderSideBySideTurns(sub, track);
+    }
+
+    function swapSectionSpeakers() {
+      const sections = getModalTrackSections();
+      const track = sections[currentModalSectionIndex];
+      if (!track) return;
+      const sub = ensureTrackSubSections(track)[currentModalSubIndex];
+      if (!sub || !sub.turns) return;
+
+      sub.turns.forEach(t => {
+        const cur = normalizeSpeakerRole(t.speaker);
+        t.speaker = cur === 'Interviewer' ? 'Artisan' : 'Interviewer';
       });
       saveCurrentModalEdits(false);
-      renderSideBySideTurns(sub);
+      renderSideBySideTurns(sub, track);
     }
 
     function saveCurrentModalEdits(showAlert = true) {
@@ -3205,7 +3239,7 @@ ${JSON.stringify(payload)}`;
         const activeKey = (GEMINI_KEY || localStorage.getItem('omniscribe_gemini_key') || DEFAULT_GEMINI_KEY || '').trim();
         sub.turns = await translateTurnsFromTranscriptOnly(sub.turns, activeKey, track.language_detected || '');
         saveCurrentModalEdits(false);
-        renderSideBySideTurns(sub);
+        renderSideBySideTurns(sub, track);
       } catch (e) {
         alert("Re-translation error: " + e.message);
       } finally {
@@ -3318,18 +3352,46 @@ ${JSON.stringify(payload)}`;
       if (modal) modal.classList.add('hidden');
     }
 
+    function applyFirstNamesToAllFiles() {
+      if (!batchData || !Array.isArray(batchData.results)) return;
+      const firstOkIdx = batchData.results.findIndex(r => r.status !== 'failed');
+      if (firstOkIdx < 0) return;
+
+      const firstArt = (document.getElementById(`confirmArtisanInput_${firstOkIdx}`)?.value || '').trim();
+      const firstInt = (document.getElementById(`confirmInterviewerInput_${firstOkIdx}`)?.value || '').trim();
+
+      batchData.results.forEach((r, idx) => {
+        if (r.status === 'failed') return;
+        const artEl = document.getElementById(`confirmArtisanInput_${idx}`);
+        const intEl = document.getElementById(`confirmInterviewerInput_${idx}`);
+        if (artEl && firstArt) artEl.value = firstArt;
+        if (intEl && firstInt) intEl.value = firstInt;
+      });
+    }
+
     function applyConfirmedSpeakerNames() {
       if (!batchData || !Array.isArray(batchData.results)) {
         closeSpeakerConfirmModal();
         return;
       }
 
+      // If user filled in a default name on the first file and left others blank, auto-propagate it
+      let defaultArt = '';
+      let defaultInt = '';
+      batchData.results.forEach((r, idx) => {
+        if (r.status === 'failed') return;
+        const aVal = (document.getElementById(`confirmArtisanInput_${idx}`)?.value || '').trim();
+        const iVal = (document.getElementById(`confirmInterviewerInput_${idx}`)?.value || '').trim();
+        if (!defaultArt && aVal) defaultArt = aVal;
+        if (!defaultInt && iVal) defaultInt = iVal;
+      });
+
       batchData.results.forEach((r, idx) => {
         if (r.status === 'failed') return;
         const artInput = document.getElementById(`confirmArtisanInput_${idx}`);
         const intInput = document.getElementById(`confirmInterviewerInput_${idx}`);
-        const artName = artInput ? artInput.value.trim() : '';
-        const intName = intInput ? intInput.value.trim() : '';
+        const artName = (artInput ? artInput.value.trim() : '') || defaultArt;
+        const intName = (intInput ? intInput.value.trim() : '') || defaultInt;
 
         if (artName) {
           r.artisan_name = artName;
