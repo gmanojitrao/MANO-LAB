@@ -1449,35 +1449,83 @@
       // 1. Try standard JSON.parse first
       try {
         const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
         if (parsed && typeof parsed === 'object') {
           return {
+            ...parsed,
             detected_language: parsed.detected_language || 'Hindi / Indic',
             is_multi_speaker: Boolean(parsed.is_multi_speaker),
             artisan_name: parsed.artisan_name || parsed.confirmed_artisan_name || '',
+            interviewer_name: parsed.interviewer_name || '',
             section_name: parsed.section_name || parsed.confirmed_section || '',
+            quality_status: parsed.quality_status || 'good',
+            quality_issues: Array.isArray(parsed.quality_issues) ? parsed.quality_issues : [],
+            attention_reason: parsed.attention_reason || '',
+            turns: Array.isArray(parsed.turns) ? parsed.turns : [],
             native_transcript: parsed.native_transcript != null ? String(parsed.native_transcript).trim() : '',
             english_transcript: parsed.english_transcript != null ? String(parsed.english_transcript).trim() : ''
           };
         }
       } catch (e) {}
 
-      // 2. Try outer curly brace substring
+      // 2. Try outer array or curly brace substring
+      const firstArr = raw.indexOf('[');
+      const lastArr = raw.lastIndexOf(']');
       const firstBrace = raw.indexOf('{');
       const lastBrace = raw.lastIndexOf('}');
+      if (firstArr !== -1 && lastArr > firstArr && (firstBrace === -1 || firstArr < firstBrace)) {
+        try {
+          const arr = JSON.parse(raw.substring(firstArr, lastArr + 1));
+          if (Array.isArray(arr)) return arr;
+        } catch (e) {}
+      }
       if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
         try {
           const parsed = JSON.parse(raw.substring(firstBrace, lastBrace + 1));
           if (parsed && typeof parsed === 'object') {
             return {
+              ...parsed,
               detected_language: parsed.detected_language || 'Hindi / Indic',
               is_multi_speaker: Boolean(parsed.is_multi_speaker),
               artisan_name: parsed.artisan_name || parsed.confirmed_artisan_name || '',
+              interviewer_name: parsed.interviewer_name || '',
               section_name: parsed.section_name || parsed.confirmed_section || '',
+              quality_status: parsed.quality_status || 'good',
+              quality_issues: Array.isArray(parsed.quality_issues) ? parsed.quality_issues : [],
+              attention_reason: parsed.attention_reason || '',
+              turns: Array.isArray(parsed.turns) ? parsed.turns : [],
               native_transcript: parsed.native_transcript != null ? String(parsed.native_transcript).trim() : '',
               english_transcript: parsed.english_transcript != null ? String(parsed.english_transcript).trim() : ''
             };
           }
         } catch (e) {}
+      }
+
+      // 2b. Recover truncated JSON turns array if closing braces were cut off
+      const turnRegex = /"speaker"\s*:\s*"((?:[^"\\]|\\.)*)"\s*,\s*"(?:native_text|text)"\s*:\s*"((?:[^"\\]|\\.)*)"/g;
+      const recoveredTurns = [];
+      let tm;
+      while ((tm = turnRegex.exec(raw)) !== null) {
+        try {
+          const spk = JSON.parse('"' + tm[1] + '"');
+          const txt = JSON.parse('"' + tm[2] + '"');
+          if (txt && txt.trim()) recoveredTurns.push({ speaker: spk, native_text: txt.trim() });
+        } catch (e) {}
+      }
+      if (recoveredTurns.length > 0) {
+        return {
+          detected_language: 'Hindi / Indic',
+          is_multi_speaker: true,
+          artisan_name: '',
+          interviewer_name: '',
+          section_name: '',
+          quality_status: 'needs_attention',
+          quality_issues: ['Truncated response recovered'],
+          attention_reason: 'Response was partially truncated; please verify the end of this 5-minute section.',
+          turns: recoveredTurns,
+          native_transcript: '',
+          english_transcript: ''
+        };
       }
 
       // 3. Robust substring extraction (immune to internal quotes/commas)
@@ -1612,17 +1660,18 @@
 
       let lastError = null;
 
-      // Up to 2 complete passes across candidate keys
-      for (let pass = 0; pass < 2; pass++) {
-        for (const k of candidateKeys) {
-          for (const m of fallbackModels) {
+      // Up to 3 rotating key attempts (fast rotation without 42-call hang)
+      const maxAttempts = Math.min(3, Math.max(1, candidateKeys.length));
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        const k = candidateKeys[attempt % candidateKeys.length];
+        for (const m of fallbackModels) {
             try {
-              // Gentle 300ms inter-request pacing so we never exceed per-minute rate limits
-              await new Promise(r => setTimeout(r, 300));
+              // Gentle 150ms inter-request pacing
+              if (attempt > 0) await new Promise(r => setTimeout(r, 150));
 
               const url = `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${k}`;
               const controller = new AbortController();
-              const timeoutId = setTimeout(() => controller.abort(), 120000);
+              const timeoutId = setTimeout(() => controller.abort(), 90000);
               let res;
               try {
                 res = await fetch(url, {
@@ -1699,7 +1748,6 @@
                 break; // Jump to next key
               }
             }
-          }
         }
       }
 
@@ -2062,6 +2110,9 @@ ${JSON.stringify(payload)}`;
             sec.native_text = formatTurnsToText(sec.turns, 'native_text');
           }
           completedTranscribe++;
+          if (onProgress) {
+            onProgress(`Stage 1 (Transcribed): Section ${completedTranscribe}/${subSections.length} done`, 0.08 + (completedTranscribe / subSections.length) * 0.57);
+          }
         }
       }
 
@@ -2212,8 +2263,14 @@ ${JSON.stringify(payload)}`;
                   await new Promise(r => setTimeout(r, 1000));
                 }
 
-                parsed = await transcribeSingleAudioItem(f, filename, artisanHint, sectionHint, selectedEngine, (msg) => {
+                parsed = await transcribeSingleAudioItem(f, filename, artisanHint, sectionHint, selectedEngine, (msg, fileFrac) => {
                   if (progressSubtitle) progressSubtitle.textContent = `[Worker ${workerId + 1}] ${filename}: ${msg}`;
+                  if (typeof fileFrac === 'number' && !isNaN(fileFrac)) {
+                    const livePct = Math.min(99, Math.max(3, Math.round(((completedFiles + fileFrac) / totalFiles) * 100)));
+                    if (progressTitle) progressTitle.textContent = `Transcribing (${completedFiles} of ${totalFiles} files finished • ${livePct}%)`;
+                    if (progressPercent) progressPercent.textContent = `${livePct}%`;
+                    if (progressBarFill) progressBarFill.style.width = `${livePct}%`;
+                  }
                 });
 
                 if (parsed && (parsed.native_transcript || parsed.english_transcript)) {
