@@ -372,6 +372,10 @@
               <i data-lucide="code" class="w-3.5 h-3.5 text-amber-500"></i>
               <span>Master MD</span>
             </button>
+            <button type="button" onclick="openSpeakerConfirmationModal(batchData)" class="px-3 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/40 text-amber-800 dark:text-amber-300 text-xs font-bold border border-amber-200 dark:border-amber-800 transition cursor-pointer flex items-center gap-1.5" title="Confirm or edit Artisan & Interviewer names">
+              <i data-lucide="user-check" class="w-3.5 h-3.5"></i>
+              <span>Confirm Names</span>
+            </button>
             <button type="button" onclick="clearCurrentBatchResults(event)" class="px-3 py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 dark:bg-slate-800/60 dark:hover:bg-slate-800 text-slate-400 hover:text-rose-500 text-xs font-medium border border-slate-200 dark:border-slate-700 transition cursor-pointer ml-auto" title="Clear current view and start a new batch">
               <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
               <span>New Batch</span>
@@ -524,6 +528,33 @@
         <div id="modalEnglishContent" class="hidden"></div>
       </div>
 
+    </div>
+  </div>
+
+  <!-- SPEAKER NAME CONFIRMATION & MANUAL ENTRY MODAL -->
+  <div id="speakerConfirmModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 dark:bg-black/80 backdrop-blur-md">
+    <div class="bg-white dark:bg-slate-900 max-w-3xl w-full rounded-3xl p-6 border border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col max-h-[88vh] space-y-4">
+      <div class="flex items-start justify-between pb-3 border-b border-slate-100 dark:border-slate-800 shrink-0">
+        <div>
+          <h3 class="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+            <i data-lucide="user-check" class="w-5 h-5 text-indigo-500"></i>
+            <span>Confirm Artisan & Interviewer Names</span>
+          </h3>
+          <p id="speakerConfirmSubtitle" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Verify AI/filename-detected names or enter any missing Artisan / Interviewer names manually before finalizing.
+          </p>
+        </div>
+        <button type="button" onclick="closeSpeakerConfirmModal()" class="text-slate-400 hover:text-slate-700 dark:hover:text-white p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div id="speakerConfirmList" class="flex-1 overflow-y-auto custom-scrollbar space-y-3 pr-1"></div>
+      <div class="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+        <span class="text-[11px] text-slate-500 dark:text-slate-400">Fields highlighted in amber could not be auto-detected—please fill them in.</span>
+        <button type="button" onclick="applyConfirmedSpeakerNames()" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-extrabold text-xs shadow-md transition cursor-pointer">
+          Confirm Names & Finalize
+        </button>
+      </div>
     </div>
   </div>
 
@@ -1345,20 +1376,31 @@
       const rawStem = basename.replace(/\.[^/.]+$/, '').trim();
       let cleaned = rawStem.replace(/^\d{2,3}[_\- ]+/, '').trim().replace(/_/g, ' ').replace(/\s+/g, ' ');
 
+      // Detect explicit Interviewer name in filename/folder if present
+      let interviewer = '';
+      let hasExplicitInterviewer = false;
+      const intMatch = p.match(/(?:interviewer|by|host)\s*[-_: ]+\s*([A-Za-z][A-Za-z .]{1,35}?)(?:[-_/]|$)/i);
+      if (intMatch && intMatch[1]) {
+        interviewer = cleanEntityName(intMatch[1]);
+        hasExplicitInterviewer = true;
+      }
+
+      const isGeneric = /^(recording|voice|audio|live)[-_ ]*\d*$/i.test(cleaned);
+
       // Pattern 1: Section <X> [- / :] <Artisan Name>
       const m1 = cleaned.match(/^(Section[-_ ]*[A-Za-z0-9]+)\s*[-_ :]*\s*(.*)$/i);
       if (m1 && m1[2].trim()) {
         const sec = m1[1].replace(/[-_ ]+/g, ' ').trim();
-        const art = cleanEntityName(m1[2]);
-        return { artisan: art, section: sec };
+        const art = cleanEntityName(m1[2].replace(/\b(?:interviewer|by)\s*[-_: ]+.*$/i, ''));
+        return { artisan: art, interviewer, section: sec, hasExplicitArtisan: !!art, hasExplicitInterviewer };
       }
 
       // Pattern 2: <Artisan Name> [- / :] Section <X>
       const m2 = cleaned.match(/^(.*?)\s*[-_ :]*\s*(Section[-_ ]*[A-Za-z0-9]+)$/i);
       if (m2 && m2[1].trim()) {
-        const art = cleanEntityName(m2[1]);
+        const art = cleanEntityName(m2[1].replace(/\b(?:interviewer|by)\s*[-_: ]+.*$/i, ''));
         const sec = m2[2].replace(/[-_ ]+/g, ' ').trim();
-        return { artisan: art, section: sec };
+        return { artisan: art, interviewer, section: sec, hasExplicitArtisan: !!art, hasExplicitInterviewer };
       }
 
       // Pattern 3: <Artisan Name> ... Q&A <X>
@@ -1366,16 +1408,16 @@
       if (m3 && m3[1].trim()) {
         const art = cleanEntityName(m3[1]);
         const sec = m3[2].replace(/[-_ ]+/g, ' ').trim();
-        return { artisan: art, section: sec };
+        return { artisan: art, interviewer, section: sec, hasExplicitArtisan: !!art, hasExplicitInterviewer };
       }
 
-      // Pattern 4: Generic recording (e.g. Recording 1, Voice Note)
-      const isGeneric = /^(recording|voice|audio|live)[-_ ]*\d*$/i.test(cleaned);
+      // Pattern 4: Generic recording (e.g. Recording 1, Voice Note) -> no artisan name in filename
       if (isGeneric) {
-        return { artisan: 'Voice Recording', section: cleaned };
+        return { artisan: '', interviewer, section: cleaned, hasExplicitArtisan: false, hasExplicitInterviewer };
       }
 
-      return { artisan: cleanEntityName(cleaned), section: 'General Interview' };
+      const cleanArt = cleanEntityName(cleaned.replace(/\b(?:interviewer|by)\s*[-_: ]+.*$/i, ''));
+      return { artisan: cleanArt, interviewer, section: 'General Interview', hasExplicitArtisan: !!cleanArt && cleanArt.toLowerCase() !== 'artisan', hasExplicitInterviewer };
     }
 
     function cleanEntityName(str) {
@@ -1777,7 +1819,8 @@ OUTPUT STRICTLY VALID JSON:
 {
   "detected_language": "Hindi",
   "is_multi_speaker": true,
-  "artisan_name": "${artisanLabel}",
+  "artisan_name": "Full name of the Artisan/Interviewee if spoken in the audio, otherwise empty string \"\"",
+  "interviewer_name": "Full name of the Interviewer if spoken in the audio, otherwise empty string \"\"",
   "section_name": "${sectionHint || 'General Interview'}",
   "quality_status": "good",
   "quality_issues": [],
@@ -1977,7 +2020,8 @@ ${JSON.stringify(payload)}`;
       // STAGE 1: TRANSCRIBE FIRST (All 5-min sections in parallel across 7 keys)
       let detectedLanguage = "Hindi / Indic";
       let isMultiSpeaker = false;
-      let finalArtisan = artisanHint;
+      let aiDetectedArtisan = '';
+      let aiDetectedInterviewer = '';
       let completedTranscribe = 0;
 
       const keysCount = Math.max(1, getAllConfiguredGeminiKeys().length);
@@ -2001,7 +2045,12 @@ ${JSON.stringify(payload)}`;
           if (res) {
             if (res.detected_language) detectedLanguage = res.detected_language;
             if (res.is_multi_speaker) isMultiSpeaker = true;
-            if (res.artisan_name && !artisanHint) finalArtisan = res.artisan_name;
+            if (res.artisan_name && !/^(artisan|unknown|speaker)$/i.test(res.artisan_name.trim())) {
+              aiDetectedArtisan = aiDetectedArtisan || res.artisan_name.trim();
+            }
+            if (res.interviewer_name && !/^(interviewer|unknown|speaker)$/i.test(res.interviewer_name.trim())) {
+              aiDetectedInterviewer = aiDetectedInterviewer || res.interviewer_name.trim();
+            }
 
             sec.turns = normalizeParsedTurns(res);
             sec.quality_status = (res.quality_status === 'needs_attention' || sec.turns.length === 0) ? 'needs_attention' : 'good';
@@ -2041,9 +2090,13 @@ ${JSON.stringify(payload)}`;
 
       if (onProgress) onProgress(`Completed ${subSections.length} 5-min section(s) cleanly`, 1.0);
 
+      const resolvedArtisan = aiDetectedArtisan || (artisanHint && artisanHint !== 'Artisan' ? artisanHint : '');
       return {
-        title: finalArtisan || file.name.replace(/\.[^/.]+$/, ''),
-        artisan_name: finalArtisan || artisanHint || 'Artisan',
+        title: resolvedArtisan || file.name.replace(/\.[^/.]+$/, ''),
+        artisan_name: resolvedArtisan,
+        interviewer_name: aiDetectedInterviewer,
+        ai_detected_artisan: aiDetectedArtisan,
+        ai_detected_interviewer: aiDetectedInterviewer,
         section_name: sectionHint,
         detected_language: detectedLanguage,
         is_multi_speaker: isMultiSpeaker,
@@ -2139,7 +2192,8 @@ ${JSON.stringify(payload)}`;
             }
 
             const parsedInfo = extractArtisanAndSectionClient(filename);
-            const artisanHint = parsedInfo.artisan || 'Artisan';
+            const artisanHint = parsedInfo.artisan || '';
+            const interviewerHint = parsedInfo.interviewer || '';
             const sectionHint = parsedInfo.section || `Section ${i + 1}`;
             const stem = filename.replace(/\.[^/.]+$/, '').trim();
             const isGeneric = /^(recording|voice|audio|live)[-_ ]*\d*$/i.test(stem);
@@ -2173,7 +2227,11 @@ ${JSON.stringify(payload)}`;
             }
 
             if (parsed && (parsed.native_transcript || parsed.english_transcript)) {
-              const finalTitle = parsed.artisan_name || parsed.title || artisanHint || (isGeneric ? 'Voice Recording' : stem);
+              const detectedArt = parsed.ai_detected_artisan || (parsedInfo.hasExplicitArtisan ? artisanHint : '');
+              const detectedInt = parsed.ai_detected_interviewer || (parsedInfo.hasExplicitInterviewer ? interviewerHint : '');
+              const artSource = parsed.ai_detected_artisan ? 'ai_transcript' : (parsedInfo.hasExplicitArtisan ? 'filename' : 'missing');
+              const intSource = parsed.ai_detected_interviewer ? 'ai_transcript' : (parsedInfo.hasExplicitInterviewer ? 'filename' : 'missing');
+
               results[i] = {
                 filename: filename,
                 status: 'ok',
@@ -2185,7 +2243,12 @@ ${JSON.stringify(payload)}`;
                 native_text: parsed.native_transcript || "",
                 english_text: parsed.english_transcript || "",
                 romanized_text: "",
-                artisan_name: finalTitle,
+                artisan_name: detectedArt || (isGeneric ? 'Artisan' : stem),
+                interviewer_name: detectedInt || 'Interviewer',
+                detected_artisan_name: detectedArt,
+                detected_interviewer_name: detectedInt,
+                artisan_source: artSource,
+                interviewer_source: intSource,
                 section_name: parsed.section_name || sectionHint,
                 sub_sections: parsed.sub_sections || [],
                 segments: parsed.segments || [],
@@ -2247,6 +2310,12 @@ ${JSON.stringify(payload)}`;
         saveBatchToStorage(batchData);
         displayResults(batchData);
         scrollToResults();
+
+        // Always prompt user to confirm AI/filename-detected names or enter missing Artisan/Interviewer names
+        const okResults = validResults.filter(r => r.status !== 'failed');
+        if (okResults.length > 0) {
+          openSpeakerConfirmationModal(batchData);
+        }
 
         if (hadErrors) {
           setTimeout(() => {
@@ -3188,6 +3257,96 @@ ${JSON.stringify(payload)}`;
       const player = document.getElementById('modalSectionAudioPlayer');
       if (player) player.pause();
       document.getElementById('dialogueModal').classList.add('hidden');
+    }
+
+    function openSpeakerConfirmationModal(data) {
+      if (!data || !Array.isArray(data.results)) return;
+      const modal = document.getElementById('speakerConfirmModal');
+      const list = document.getElementById('speakerConfirmList');
+      if (!modal || !list) return;
+
+      const okItems = data.results
+        .map((r, idx) => ({ r, idx }))
+        .filter(({ r }) => r.status !== 'failed');
+
+      if (okItems.length === 0) return;
+
+      list.innerHTML = okItems.map(({ r, idx }) => {
+        const artVal = r.detected_artisan_name || (r.artisan_source !== 'missing' ? r.artisan_name : '') || '';
+        const intVal = r.detected_interviewer_name || (r.interviewer_source !== 'missing' ? r.interviewer_name : '') || '';
+        const artMissing = !artVal || /^artisan$/i.test(artVal.trim());
+        const intMissing = !intVal || /^interviewer$/i.test(intVal.trim());
+        const artBadge = artMissing
+          ? '<span class="px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 text-[10px] font-bold">Not Detected — Enter Manually</span>'
+          : `<span class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 text-[10px] font-bold">${r.artisan_source === 'ai_transcript' ? 'Detected from Audio' : 'From Filename'}</span>`;
+        const intBadge = intMissing
+          ? '<span class="px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 text-[10px] font-bold">Not Detected — Enter Manually</span>'
+          : `<span class="px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300 text-[10px] font-bold">${r.interviewer_source === 'ai_transcript' ? 'Detected from Audio' : 'From Filename'}</span>`;
+
+        return `
+          <div class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border ${artMissing || intMissing ? 'border-amber-300 dark:border-amber-700' : 'border-slate-200 dark:border-slate-700'} space-y-3">
+            <div class="flex items-center justify-between gap-2 text-xs">
+              <span class="font-bold text-slate-900 dark:text-white truncate">${escapeHTML(r.filename)}</span>
+              <span class="text-[11px] font-mono text-slate-500">${escapeHTML(r.language_detected || '')} • ${escapeHTML(r.duration_formatted || '')}</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <div class="flex items-center justify-between mb-1">
+                  <label class="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">🎨 Artisan / Interviewee Name</label>
+                  ${artBadge}
+                </div>
+                <input id="confirmArtisanInput_${idx}" type="text" value="${escapeHTML(artMissing ? '' : artVal)}" placeholder="Enter Artisan name manually..." class="w-full text-xs px-3 py-2 rounded-xl border ${artMissing ? 'border-amber-400 bg-amber-50/50 dark:bg-amber-950/20' : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'} text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+              </div>
+              <div>
+                <div class="flex items-center justify-between mb-1">
+                  <label class="text-[11px] font-bold text-indigo-700 dark:text-indigo-400">🎙️ Interviewer Name</label>
+                  ${intBadge}
+                </div>
+                <input id="confirmInterviewerInput_${idx}" type="text" value="${escapeHTML(intMissing ? '' : intVal)}" placeholder="Enter Interviewer name manually..." class="w-full text-xs px-3 py-2 rounded-xl border ${intMissing ? 'border-amber-400 bg-amber-50/50 dark:bg-amber-950/20' : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'} text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      modal.classList.remove('hidden');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function closeSpeakerConfirmModal() {
+      const modal = document.getElementById('speakerConfirmModal');
+      if (modal) modal.classList.add('hidden');
+    }
+
+    function applyConfirmedSpeakerNames() {
+      if (!batchData || !Array.isArray(batchData.results)) {
+        closeSpeakerConfirmModal();
+        return;
+      }
+
+      batchData.results.forEach((r, idx) => {
+        if (r.status === 'failed') return;
+        const artInput = document.getElementById(`confirmArtisanInput_${idx}`);
+        const intInput = document.getElementById(`confirmInterviewerInput_${idx}`);
+        const artName = artInput ? artInput.value.trim() : '';
+        const intName = intInput ? intInput.value.trim() : '';
+
+        if (artName) {
+          r.artisan_name = artName;
+          r.detected_artisan_name = artName;
+          r.artisan_source = 'confirmed';
+        }
+        if (intName) {
+          r.interviewer_name = intName;
+          r.detected_interviewer_name = intName;
+          r.interviewer_source = 'confirmed';
+        }
+      });
+
+      batchData.artisans = deriveArtisansClientSide(batchData.results);
+      saveBatchToStorage(batchData);
+      displayResults(batchData);
+      closeSpeakerConfirmModal();
     }
 
     function copyModalColumn(col) {
