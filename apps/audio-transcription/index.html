@@ -265,18 +265,23 @@
         <div>
           <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Spoken Language (Transcription Lock)</label>
           <select id="selectSpokenLanguage" class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500">
-            <option value="auto" selected>Auto-Detect &amp; Lock Language</option>
+            <option value="auto" selected>Auto-Detect &amp; Lock (All Indian Languages)</option>
             <option value="hi">Hindi (हिन्दी) — Strict Native Script</option>
-            <option value="bn">Bengali (বাংলা) — Strict Native Script</option>
-            <option value="en">English Only</option>
-            <option value="ta">Tamil (தமிழ்)</option>
-            <option value="te">Telugu (తెలుగు)</option>
-            <option value="gu">Gujarati (ગુજરાતી)</option>
+            <option value="bihari">Bihari / Bhojpuri / Maithili (भोजपुरी / मैथिली)</option>
             <option value="mr">Marathi (मराठी)</option>
+            <option value="gu">Gujarati (ગુજરાતી)</option>
+            <option value="te">Telugu (తెలుగు)</option>
+            <option value="ta">Tamil (தமிழ்)</option>
+            <option value="or">Odia (ଓଡ଼ିଆ)</option>
+            <option value="bn">Bengali (বাংলা)</option>
             <option value="pa">Punjabi (ਪੰਜਾਬੀ)</option>
+            <option value="kn">Kannada (ಕನ್ನಡ)</option>
+            <option value="ml">Malayalam (മലയാളം)</option>
+            <option value="as">Assamese (অসমীয়া)</option>
             <option value="ur">Urdu (اردو)</option>
+            <option value="en">English Only</option>
           </select>
-          <div class="text-[10px] text-slate-500 dark:text-slate-400 mt-1">Prevents Hindi/Indic speech from turning into English before translation.</div>
+          <div class="text-[10px] text-slate-500 dark:text-slate-400 mt-1">Select a regional language if known for faster, 100% locked native transcription.</div>
         </div>
         <div>
           <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Audio Optimization</label>
@@ -1461,22 +1466,28 @@
     const LANG_NAME_TO_CODE = {
       hindi: 'hi', bengali: 'bn', bangla: 'bn', tamil: 'ta', telugu: 'te',
       gujarati: 'gu', marathi: 'mr', punjabi: 'pa', urdu: 'ur',
-      kannada: 'kn', malayalam: 'ml', odia: 'or', oriya: 'or',
-      awadhi: 'hi', bhojpuri: 'hi', rajasthani: 'hi', english: 'en'
+      kannada: 'kn', malayalam: 'ml', assamese: 'as', odia: 'or', oriya: 'or',
+      bihari: 'hi', maithili: 'hi', magahi: 'hi', awadhi: 'hi', bhojpuri: 'hi', rajasthani: 'hi',
+      english: 'en'
     };
 
     const LANG_CODE_TO_NAME = {
-      hi: 'Hindi', bn: 'Bengali', ta: 'Tamil', te: 'Telugu',
+      hi: 'Hindi', bihari: 'Bihari / Bhojpuri', bn: 'Bengali', ta: 'Tamil', te: 'Telugu',
       gu: 'Gujarati', mr: 'Marathi', pa: 'Punjabi', ur: 'Urdu',
-      kn: 'Kannada', ml: 'Malayalam', or: 'Odia', en: 'English'
+      kn: 'Kannada', ml: 'Malayalam', as: 'Assamese', or: 'Odia', en: 'English'
     };
+
+    // Groq Whisper v3 supports these ISO-639-1 codes; 'bihari' maps to 'hi', while 'or' (Odia) is omitted so Whisper won't 400.
+    const WHISPER_SUPPORTED_CODES = new Set(['hi', 'bn', 'ta', 'te', 'gu', 'mr', 'pa', 'ur', 'kn', 'ml', 'as', 'en']);
 
     function resolveWhisperLangCode(langStr) {
       if (!langStr) return '';
       const low = String(langStr).toLowerCase().trim();
-      if (LANG_CODE_TO_NAME[low]) return low;
+      if (low === 'bihari') return 'hi';
+      if (low === 'or' || low === 'odia' || low === 'oriya') return '';
+      if (WHISPER_SUPPORTED_CODES.has(low)) return low;
       for (const [name, code] of Object.entries(LANG_NAME_TO_CODE)) {
-        if (low.includes(name)) return code;
+        if (low.includes(name)) return WHISPER_SUPPORTED_CODES.has(code) ? code : '';
       }
       return '';
     }
@@ -2029,6 +2040,7 @@ ${sampleTurns}`;
     async function callGroqWhisperTurbo(audioBlob, groqKey, filename = 'audio.wav', langCode = '') {
       if (!groqKey || !groqKey.trim()) return null;
       const whisperModels = ['whisper-large-v3', 'whisper-large-v3-turbo'];
+      let effectiveLang = (langCode && langCode !== 'auto') ? resolveWhisperLangCode(langCode) : '';
       for (let attempt = 0; attempt < 3; attempt++) {
         const wModel = whisperModels[attempt < 2 ? 0 : 1];
         try {
@@ -2038,8 +2050,8 @@ ${sampleTurns}`;
           fd.append('model', wModel);
           fd.append('response_format', 'verbose_json');
           fd.append('temperature', '0');
-          if (langCode && langCode !== 'auto') {
-            fd.append('language', langCode);
+          if (effectiveLang) {
+            fd.append('language', effectiveLang);
           }
 
           const controller = new AbortController();
@@ -2051,6 +2063,11 @@ ${sampleTurns}`;
             body: fd
           }).finally(() => clearTimeout(tid));
 
+          if (resp.status === 400 && effectiveLang) {
+            // Fallback if Whisper rejects a language code: retry without language lock
+            effectiveLang = '';
+            continue;
+          }
           if (resp.status === 429 || resp.status === 503) {
             console.warn(`Groq Whisper [${wModel}] rate-limit (${resp.status}), retrying...`);
             continue;
@@ -2125,11 +2142,16 @@ STRICT SPEAKER ATTRIBUTION (MANDATORY FOR EVERY TURN):
 - If only one person speaks in this clip, attribute their turns consistently to "Artisan" (or "Interviewer" if clearly the interviewer speaking).
 
 NATIVE SCRIPT RULES:
-- Hindi / Awadhi / Bhojpuri / Rajasthani -> Devanagari script (देवनागरी)
-- Bengali -> Bengali script (বাংলা লিপি)
+- Hindi / Marathi / Bihari / Bhojpuri / Maithili / Awadhi / Rajasthani -> Devanagari script (देवनागरी / मराठी)
+- Bengali / Assamese -> Bengali-Assamese script (বাংলা / অসমীয়া)
+- Gujarati -> Gujarati script (ગુજરાતી)
 - Tamil -> Tamil script (தமிழ்)
 - Telugu -> Telugu script (తెలుగు)
-- Gujarati -> Gujarati script (ગુજરાતી)
+- Odia -> Odia script (ଓଡ଼ିଆ)
+- Kannada -> Kannada script (ಕನ್ನಡ)
+- Malayalam -> Malayalam script (മലയാളം)
+- Punjabi -> Gurmukhi script (ਪੰਜਾਬੀ)
+- Urdu -> Urdu script (اردو)
 - English -> Standard English spelling
 - NEVER output broken phonetic gibberish, random symbols/signs, repeated character loops, or timestamps inside text.
 
@@ -2381,8 +2403,9 @@ ${JSON.stringify(payload)}`;
       const userLangSel = (typeof document !== 'undefined' && document.getElementById('selectSpokenLanguage'))
         ? (document.getElementById('selectSpokenLanguage').value || 'auto')
         : 'auto';
-      let lockedLangCode = (userLangSel && userLangSel !== 'auto') ? userLangSel : '';
-      let detectedLanguage = lockedLangCode ? (LANG_CODE_TO_NAME[lockedLangCode] || lockedLangCode) : "Hindi / Indic";
+      let lockedLangKey = (userLangSel && userLangSel !== 'auto') ? userLangSel : '';
+      let lockedLangCode = lockedLangKey ? resolveWhisperLangCode(lockedLangKey) : '';
+      let detectedLanguage = lockedLangKey ? (LANG_CODE_TO_NAME[lockedLangKey] || lockedLangKey) : "Hindi / Indic";
       let isMultiSpeaker = false;
       let aiDetectedArtisan = '';
       let aiDetectedInterviewer = '';
