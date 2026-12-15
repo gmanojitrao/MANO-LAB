@@ -121,39 +121,6 @@
     <!-- Cloudflare Host Banner (Hidden) -->
     <div id="cloudflaredBanner" class="hidden"></div>
 
-    <!-- HERO PROMISE CARD (Warm Eye-Comforting) -->
-    <div class="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#292524] via-[#1c1917] to-[#141210] text-[#f5f5f4] p-6 sm:p-8 shadow-lg border border-stone-700/50">
-      <div class="relative z-10 max-w-3xl space-y-3">
-        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md border border-white/20 text-xs font-semibold text-amber-200">
-          <span>✨ Multi-Folder Artisan Diarization & Aggregator</span>
-        </div>
-        <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight text-white">
-          Field Interview Transcription & Artisan Dossier Studio
-        </h1>
-        <p class="text-sm sm:text-base text-stone-300 leading-relaxed">
-          Drop an entire folder, select multiple folders, or pick individual audio files. OmniScribe distinguishes <span class="text-amber-300 font-bold underline">Interviewer</span> vs <span class="text-emerald-400 font-bold underline">Artisan</span> dialogue turns, gathers all split sections for each artisan across folders, and produces side-by-side bilingual dossiers.
-        </p>
-
-        <!-- Feature Pills -->
-        <div class="pt-2 grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-2xl">
-          <div class="flex items-center gap-2.5 p-2.5 rounded-xl bg-white/10 backdrop-blur-md border border-white/15">
-            <span class="w-7 h-7 rounded-lg bg-emerald-400 text-slate-900 flex items-center justify-center font-bold text-xs shrink-0">1</span>
-            <div>
-              <div class="text-xs font-bold text-white">🗣️ Authentic Native Script</div>
-              <div class="text-[11px] text-indigo-100">Verbatim original dialogue turns in native script (Devanagari, etc.)</div>
-            </div>
-          </div>
-          <div class="flex items-center gap-2.5 p-2.5 rounded-xl bg-white/10 backdrop-blur-md border border-white/15">
-            <span class="w-7 h-7 rounded-lg bg-blue-300 text-slate-900 flex items-center justify-center font-bold text-xs shrink-0">2</span>
-            <div>
-              <div class="text-xs font-bold text-white">🌐 Genuine English Translation</div>
-              <div class="text-[11px] text-indigo-100">Pure raw dialogue translation without omissions or additions</div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-
     <!-- QUICK NOTIFICATION / LOADED BATCH BANNER -->
     <div id="completedBatchBanner" class="hidden p-4 rounded-2xl bg-white dark:bg-slate-900 border-2 border-emerald-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-md">
       <div class="flex items-center gap-3">
@@ -177,97 +144,64 @@
     </div>
 
     <!-- INPUT & CONFIGURATION CARD -->
-    <div class="bg-white dark:bg-slate-900 rounded-3xl p-6 sm:p-8 border border-slate-200 dark:border-slate-800 shadow-sm space-y-6">
-      
-      <!-- Input Header -->
-      <div class="pb-4 border-b border-slate-100 dark:border-slate-800">
-        <h2 class="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-          <i data-lucide="folder-plus" class="w-5 h-5 text-indigo-600 dark:text-indigo-400"></i>
-          <span>Select Audio Files or Entire Folders</span>
-        </h2>
-        <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-          Choose an entire folder at once, drag-and-drop folders/files, or enter a local folder path.
-        </p>
-      </div>
+    <div class="bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-sm space-y-5">
 
       <!-- Drag & Drop Zone with Direct Buttons -->
-      <div id="dropZone" class="border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-indigo-500 dark:hover:border-indigo-400 rounded-3xl p-8 flex flex-col items-center justify-center text-center transition bg-slate-50/50 dark:bg-slate-800/30">
-        <div class="w-14 h-14 rounded-2xl bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mb-4 shadow-sm">
-          <i data-lucide="cloud-upload" class="w-7 h-7"></i>
+      <div id="dropZone" class="border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-indigo-500 dark:hover:border-indigo-400 rounded-2xl p-6 flex flex-col items-center justify-center text-center transition bg-slate-50/50 dark:bg-slate-800/30">
+        <div class="w-11 h-11 rounded-2xl bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mb-3">
+          <i data-lucide="cloud-upload" class="w-6 h-6"></i>
         </div>
-        <h3 class="text-base font-extrabold text-slate-900 dark:text-white">
-          Drag & Drop Entire Folders or Audio Files Here
-        </h3>
-        <p class="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-md">
-          Supports recursive folder extraction for M4A, MP3, WAV, AAC, OGG, FLAC, MP4 recordings.
-        </p>
+        <h2 class="text-base font-extrabold text-slate-900 dark:text-white">
+          Drop Audio Files or Folders
+        </h2>
 
         <!-- Direct Action Buttons -->
-        <div class="mt-5 flex flex-wrap items-center justify-center gap-3">
-          <!-- Folder Upload Button -->
-          <button type="button" onclick="scanFolder()" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-md shadow-indigo-600/20 cursor-pointer transition flex items-center gap-2">
+        <div class="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+          <button type="button" onclick="scanFolder()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-sm cursor-pointer transition flex items-center gap-2">
             <i data-lucide="folder" class="w-4 h-4"></i>
-            <span>Select Entire Folder</span>
+            <span>Select Folder</span>
           </button>
           <input id="folderInput" type="file" webkitdirectory directory multiple class="hidden" onchange="handleFolderOrFilesUpload(this.files)">
 
-          <!-- Files Upload Button -->
-          <label for="filesInput" class="px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs border border-slate-200 dark:border-slate-700 cursor-pointer transition flex items-center gap-2">
+          <label for="filesInput" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs border border-slate-200 dark:border-slate-700 cursor-pointer transition flex items-center gap-2">
             <i data-lucide="headphones" class="w-4 h-4 text-indigo-500"></i>
-            <span>Select Individual Audio Files</span>
+            <span>Select Files</span>
           </label>
           <input id="filesInput" type="file" multiple accept="audio/*,video/*,.m4a,.mp3,.wav,.aac,.ogg,.flac,.mp4,.mkv" class="hidden" onchange="handleFolderOrFilesUpload(this.files)">
 
-          <!-- Live In-App Audio Recorder Button -->
-          <button type="button" onclick="openRecordModal()" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white font-bold text-xs shadow-md shadow-rose-600/20 cursor-pointer transition flex items-center gap-2">
-            <span class="w-2 h-2 rounded-full bg-white animate-pulse"></span>
+          <button type="button" onclick="openRecordModal()" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs shadow-sm cursor-pointer transition flex items-center gap-2">
             <i data-lucide="mic" class="w-4 h-4"></i>
-            <span>Record Live Audio</span>
+            <span>Record</span>
           </button>
         </div>
       </div>
 
-      <!-- Local Machine Folder Path Input (Optional Alternative) -->
-      <div class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700/60 space-y-2">
-        <div class="flex items-center justify-between">
-          <label class="block text-xs font-bold text-slate-700 dark:text-slate-300">
-            Or Scan a Local Directory on this PC
-          </label>
-          <span class="text-[10px] text-slate-400">e.g. C:\Users\gmano\OneDrive\Desktop\Interviews</span>
-        </div>
-        <div class="flex gap-2">
-          <input id="inputFolderPath" type="text" placeholder="Enter or paste folder path (e.g. C:\Users\...\Audio)..." class="flex-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500 font-mono" onkeydown="if(event.key==='Enter'){event.preventDefault(); scanFolder();}">
-          <button onclick="scanFolder()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 dark:bg-slate-700 dark:hover:bg-slate-600 text-white font-bold text-xs transition flex items-center gap-1.5 shrink-0">
-            <i data-lucide="search" class="w-3.5 h-3.5"></i>
-            <span>Scan</span>
-          </button>
-        </div>
-      </div>
+      <input id="inputFolderPath" type="hidden" value="">
 
       <!-- Uploaded / Discovered Audio Files Display -->
-      <div id="selectedFilesSummaryBox" class="hidden p-5 rounded-2xl bg-indigo-50/50 dark:bg-indigo-950/20 border border-indigo-200 dark:border-indigo-800/40 space-y-3">
+      <div id="selectedFilesSummaryBox" class="hidden p-4 rounded-2xl bg-indigo-50/50 dark:bg-indigo-950/20 border border-indigo-200 dark:border-indigo-800/40 space-y-2.5">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
-            <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
             <span id="selectedCountText" class="text-xs font-bold text-indigo-950 dark:text-indigo-200">0 Audio Files Selected</span>
           </div>
-          <button onclick="clearSelectedFiles()" class="text-xs font-semibold text-rose-500 hover:underline">Clear Selection</button>
+          <button onclick="clearSelectedFiles()" class="text-xs font-semibold text-rose-500 hover:underline">Clear</button>
         </div>
-        <div id="selectedFilesList" class="max-h-44 overflow-y-auto custom-scrollbar space-y-1 text-xs pr-1"></div>
+        <div id="selectedFilesList" class="max-h-40 overflow-y-auto custom-scrollbar space-y-1 text-xs pr-1"></div>
       </div>
 
       <!-- Batch Options -->
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-slate-100 dark:border-slate-800">
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
         <div>
-          <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Batch / Dossier Name</label>
-          <input id="inputBatchTitle" type="text" placeholder="e.g. Master_Field_Study_2026" class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500">
+          <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Batch Name</label>
+          <input id="inputBatchTitle" type="text" placeholder="e.g. Field_Study_2026" class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500">
         </div>
         <div>
-          <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Spoken Language (Transcription Lock)</label>
+          <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Spoken Language</label>
           <select id="selectSpokenLanguage" class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500">
-            <option value="auto" selected>Auto-Detect &amp; Lock (All Indian Languages)</option>
-            <option value="hi">Hindi (हिन्दी) — Strict Native Script</option>
-            <option value="bihari">Bihari / Bhojpuri / Maithili (भोजपुरी / मैथिली)</option>
+            <option value="auto" selected>Auto-Detect &amp; Lock</option>
+            <option value="hi">Hindi (हिन्दी)</option>
+            <option value="bihari">Bihari / Bhojpuri / Maithili</option>
             <option value="mr">Marathi (मराठी)</option>
             <option value="gu">Gujarati (ગુજરાતી)</option>
             <option value="te">Telugu (తెలుగు)</option>
@@ -279,40 +213,25 @@
             <option value="ml">Malayalam (മലയാളം)</option>
             <option value="as">Assamese (অসমীয়া)</option>
             <option value="ur">Urdu (اردو)</option>
-            <option value="en">English Only</option>
+            <option value="en">English</option>
           </select>
-          <div class="text-[10px] text-slate-500 dark:text-slate-400 mt-1">Select a regional language if known for faster, 100% locked native transcription.</div>
         </div>
         <div>
-          <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Audio Optimization</label>
+          <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Audio Mode</label>
           <select id="selectDenoise" class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500">
-            <option value="auto" selected>Auto-Denoise & Volume Normalize</option>
+            <option value="auto" selected>Auto-Denoise & Normalize</option>
             <option value="always">Deep Noise Suppression</option>
-            <option value="never">Raw Unmodified Audio</option>
+            <option value="never">Raw Audio</option>
           </select>
-          <div class="text-[10px] text-slate-500 dark:text-slate-400 mt-1">Preserves continuous recordings without artificial splitting.</div>
         </div>
         <input type="hidden" id="selectEngine" value="gemini">
       </div>
 
-      <!-- Pre-Transcription Manual Quality Checkup Reminder -->
-      <div class="p-3.5 rounded-2xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 flex items-start gap-3 text-xs text-amber-900 dark:text-amber-200">
-        <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5"></i>
-        <div>
-          <span class="font-extrabold">Manual Quality Checkup Reminder:</span>
-          Audio is processed in <strong>5-minute sections</strong> (transcribed first with strict Interviewer/Artisan speaker labels, then translated from the transcript). Always review flagged sections using the built-in 5-minute audio player, edit any wording or speaker labels side-by-side, or click <strong>"Retry with More Precision"</strong> where needed.
-        </div>
-      </div>
-
       <!-- Start Button -->
-      <div class="pt-2 flex flex-col sm:flex-row items-center justify-between gap-4">
-        <div class="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-          <i data-lucide="sparkles" class="w-4 h-4 text-indigo-500"></i>
-          <span>⚡ 5-Min Sections • Transcribe First, Translate from Transcript • AI Quality Audit</span>
-        </div>
-        <button id="btnStartBatch" onclick="startBatchTranscription()" class="w-full sm:w-auto px-8 py-3 rounded-2xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-extrabold text-sm shadow-lg shadow-indigo-600/30 transition flex items-center justify-center gap-2">
+      <div class="flex justify-end pt-1">
+        <button id="btnStartBatch" onclick="startBatchTranscription()" class="w-full sm:w-auto px-7 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm shadow-md shadow-indigo-600/20 transition flex items-center justify-center gap-2">
           <i data-lucide="sparkles" class="w-4 h-4"></i>
-          <span>Start Smart Batch Transcription</span>
+          <span>Start Transcription</span>
         </button>
       </div>
 
@@ -2413,7 +2332,7 @@ ${JSON.stringify(payload)}`;
 
       const keysCount = Math.max(1, getAllConfiguredGeminiKeys().length);
       const groqActive = Boolean(getActiveGroqKey());
-      const maxWorkers = Math.min(groqActive ? 3 : keysCount, subSections.length);
+      const maxWorkers = Math.min(groqActive ? 4 : keysCount, subSections.length);
       let nextSecIdx = 0;
 
       async function transcribeChunkAudio(chunkBlob, sec, bIdx, apiBlobsCount, highPrecision = false) {
@@ -2570,18 +2489,26 @@ ${JSON.stringify(payload)}`;
         if (nameRes.interviewer_name) aiDetectedInterviewer = nameRes.interviewer_name;
       }
 
-      // STAGE 2: TRANSLATE ONLY FROM TRANSCRIBED TEXT (Turn-by-Turn, 1:1)
-      for (let i = 0; i < subSections.length; i++) {
-        const sec = subSections[i];
-        if (onProgress) {
-          onProgress(`Stage 2 (Translate from Transcript): Section ${sec.section_idx}/${subSections.length}...`, 0.65 + ((i + 1) / subSections.length) * 0.35);
-        }
-        if (sec.turns.length > 0) {
-          sec.turns = await translateTurnsFromTranscriptOnly(sec.turns, activeKey, detectedLanguage);
-          sec.native_text = formatTurnsToText(sec.turns, 'native_text');
-          sec.english_text = formatTurnsToText(sec.turns, 'english_text');
+      // STAGE 2: TRANSLATE IN PARALLEL FROM TRANSCRIBED TEXT (Turn-by-Turn, 1:1)
+      let completedTranslate = 0;
+      let nextTrIdx = 0;
+      const trWorkersCount = Math.min(4, subSections.length);
+      async function translateSectionWorker() {
+        while (nextTrIdx < subSections.length) {
+          const idx = nextTrIdx++;
+          const sec = subSections[idx];
+          if (sec.turns.length > 0) {
+            sec.turns = await translateTurnsFromTranscriptOnly(sec.turns, activeKey, detectedLanguage);
+            sec.native_text = formatTurnsToText(sec.turns, 'native_text');
+            sec.english_text = formatTurnsToText(sec.turns, 'english_text');
+          }
+          completedTranslate++;
+          if (onProgress) {
+            onProgress(`Stage 2 (Translated): Section ${completedTranslate}/${subSections.length}...`, 0.65 + (completedTranslate / subSections.length) * 0.35);
+          }
         }
       }
+      await Promise.all(Array.from({ length: trWorkersCount }, () => translateSectionWorker()));
 
       const combinedNative = subSections.map(s => s.native_text).filter(Boolean).join('\n\n').trim();
       const combinedEnglish = subSections.map(s => s.english_text).filter(Boolean).join('\n\n').trim();
