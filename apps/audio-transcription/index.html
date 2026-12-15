@@ -682,13 +682,14 @@
 
         <div>
           <div class="flex items-center justify-between mb-1">
-            <label class="block text-xs font-bold text-slate-700 dark:text-slate-300">Groq API Key (Optional)</label>
+            <label class="block text-xs font-bold text-slate-700 dark:text-slate-300">Groq API Key (Free • Whisper Large v3 Turbo Cross-Check)</label>
             <a href="https://console.groq.com/keys" target="_blank" class="text-[10px] text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-0.5">
-              <span>Groq Console</span>
+              <span>Free Groq Key</span>
               <i data-lucide="external-link" class="w-3 h-3"></i>
             </a>
           </div>
-          <input id="modalGroqKey" type="password" placeholder="gsk_..." class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500 font-mono">
+          <input id="modalGroqKey" type="password" placeholder="gsk_... (enables Dual-Engine Whisper Large v3 Turbo + Gemini 3)" class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500 font-mono">
+          <p class="text-[10px] text-slate-500 dark:text-slate-400 mt-1">Optional but recommended: runs Whisper Large v3 Turbo alongside Gemini 3 to compare texts and boost accuracy.</p>
         </div>
 
         <div>
@@ -1832,7 +1833,69 @@
       return '';
     }
 
-    function buildAudioTranscriptionPrompt(artisanHint, sectionHint, isSegment = false, segmentInfo = '', highPrecision = false) {
+    async function callGroqWhisperTurbo(audioBlob, groqKey, filename = 'audio.wav') {
+      if (!groqKey || !groqKey.trim()) return null;
+      try {
+        const fd = new FormData();
+        fd.append('file', audioBlob, filename);
+        fd.append('model', 'whisper-large-v3-turbo');
+        fd.append('response_format', 'verbose_json');
+        fd.append('temperature', '0');
+
+        const controller = new AbortController();
+        const tid = setTimeout(() => controller.abort(), 45000);
+        const resp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${groqKey.trim()}` },
+          signal: controller.signal,
+          body: fd
+        }).finally(() => clearTimeout(tid));
+
+        if (!resp.ok) {
+          console.warn('Groq Whisper notice:', resp.status);
+          return null;
+        }
+        const data = await resp.json();
+        return {
+          text: sanitizeTranscriptString(data.text || ''),
+          language: data.language || '',
+          segments: Array.isArray(data.segments) ? data.segments : []
+        };
+      } catch (e) {
+        console.warn('Groq Whisper Turbo fallback skip:', e.message);
+        return null;
+      }
+    }
+
+    async function transcribeWithGroq(file, groqKey) {
+      const res = await callGroqWhisperTurbo(file, groqKey, file.name || 'audio.mp3');
+      if (!res || !res.text) {
+        throw new Error('Groq Whisper returned empty transcript.');
+      }
+      return {
+        detected_language: res.language || 'Detected Audio',
+        is_multi_speaker: false,
+        artisan_name: '',
+        interviewer_name: '',
+        native_transcript: `Artisan: ${res.text}`,
+        english_transcript: `Artisan: ${res.text}`,
+        sub_sections: [{
+          section_idx: 1,
+          start_formatted: '00:00',
+          end_formatted: 'End',
+          audioBlob: file,
+          audioMimeType: getAccurateAudioMimeType(file.name),
+          turns: [{ speaker: 'Artisan', native_text: res.text, english_text: res.text }],
+          native_text: `Artisan: ${res.text}`,
+          english_text: `Artisan: ${res.text}`,
+          quality_status: 'good',
+          quality_issues: [],
+          attention_reason: ''
+        }]
+      };
+    }
+
+    function buildAudioTranscriptionPrompt(artisanHint, sectionHint, isSegment = false, segmentInfo = '', highPrecision = false, whisperRef = '') {
       const artisanLabel = (artisanHint && !artisanHint.toLowerCase().startsWith('voice') && !artisanHint.toLowerCase().startsWith('recording'))
         ? artisanHint
         : 'Artisan';
@@ -1866,6 +1929,7 @@ Evaluate audio clarity in this section honestly:
 - "attention_reason": concise 1-sentence note telling the user exactly what needs manual checkup (or "" if good).
 
 ${isSegment ? `NOTE: This is ${segmentInfo} of a continuous recording.` : ''}
+${whisperRef ? `\nWHISPER LARGE-V3-TURBO REFERENCE TRANSCRIPT (Cross-check against the audio):\n"""\n${whisperRef.slice(0, 6000)}\n"""\nCompare what you hear in the audio with this Whisper Large v3 Turbo transcript: keep every accurate spoken word, fix any Whisper mishearings or script errors, and assign "Interviewer" vs "Artisan" to every turn.\n` : ''}
 
 OUTPUT STRICTLY VALID JSON:
 {
@@ -2125,13 +2189,22 @@ ${JSON.stringify(payload)}`;
           const secReasons = [];
           let secNeedsAttn = false;
 
+          const groqKey = (localStorage.getItem('omniscribe_groq_key') || '').trim();
           for (let bIdx = 0; bIdx < apiBlobs.length; bIdx++) {
-            const b64 = await blobToBase64(apiBlobs[bIdx]);
+            const chunkBlob = apiBlobs[bIdx];
+            const b64 = await blobToBase64(chunkBlob);
             const filePart = { inline_data: { mime_type: sec.audioMimeType, data: b64 } };
             const segInfo = subSections.length > 1
               ? `5-min section ${sec.section_idx} of ${subSections.length} (part ${bIdx + 1}/${apiBlobs.length}, ${sec.start_formatted}-${sec.end_formatted})`
               : (apiBlobs.length > 1 ? `part ${bIdx + 1}/${apiBlobs.length} of ${sec.start_formatted}-${sec.end_formatted}` : '');
-            const prompt = buildAudioTranscriptionPrompt(artisanHint, sectionHint, subSections.length > 1 || apiBlobs.length > 1, segInfo, false);
+
+            let whisperRef = '';
+            if (groqKey) {
+              const wRes = await callGroqWhisperTurbo(chunkBlob, groqKey, `part_${bIdx + 1}.wav`);
+              if (wRes && wRes.text) whisperRef = wRes.text;
+            }
+
+            const prompt = buildAudioTranscriptionPrompt(artisanHint, sectionHint, subSections.length > 1 || apiBlobs.length > 1, segInfo, false, whisperRef);
 
             const res = await callGeminiContent(activeKey, prompt, filePart, subSections.length > 1 || apiBlobs.length > 1, false);
             if (res) {
@@ -3367,10 +3440,16 @@ ${JSON.stringify(payload)}`;
       if (btn) { btn.disabled = true; btn.classList.add('opacity-50'); }
       try {
         const activeKey = (GEMINI_KEY || localStorage.getItem('omniscribe_gemini_key') || DEFAULT_GEMINI_KEY || '').trim();
+        const groqKey = (localStorage.getItem('omniscribe_groq_key') || '').trim();
+        let whisperRef = '';
+        if (groqKey) {
+          const wRes = await callGroqWhisperTurbo(sub.audioBlob, groqKey, 'retry_section.wav');
+          if (wRes && wRes.text) whisperRef = wRes.text;
+        }
         const b64 = await blobToBase64(sub.audioBlob);
         const filePart = { inline_data: { mime_type: sub.audioMimeType || 'audio/wav', data: b64 } };
         const segInfo = `5-min section (${sub.start_formatted}-${sub.end_formatted})`;
-        const prompt = buildAudioTranscriptionPrompt(track.artisan_name, track.section_name, true, segInfo, true);
+        const prompt = buildAudioTranscriptionPrompt(track.artisan_name, track.section_name, true, segInfo, true, whisperRef);
         const res = await callGeminiContent(activeKey, prompt, filePart, true, true);
         let newTurns = normalizeParsedTurns(res);
         if (newTurns.length === 0) {
