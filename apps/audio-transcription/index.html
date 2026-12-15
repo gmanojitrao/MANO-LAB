@@ -770,6 +770,10 @@
       return `${API_BASE}${path}`;
     }
 
+    function getActiveGroqKey() {
+      return (localStorage.getItem('omniscribe_groq_key') || '').trim();
+    }
+
     function getAllConfiguredGeminiKeys() {
       const stored = localStorage.getItem('omniscribe_gemini_key') || '';
       const pool = [];
@@ -2189,7 +2193,7 @@ ${JSON.stringify(payload)}`;
           const secReasons = [];
           let secNeedsAttn = false;
 
-          const groqKey = (localStorage.getItem('omniscribe_groq_key') || '').trim();
+          const groqKey = getActiveGroqKey();
           for (let bIdx = 0; bIdx < apiBlobs.length; bIdx++) {
             const chunkBlob = apiBlobs[bIdx];
             const b64 = await blobToBase64(chunkBlob);
@@ -2293,7 +2297,7 @@ ${JSON.stringify(payload)}`;
         return parsed;
       }
 
-      const groqKey = localStorage.getItem('omniscribe_groq_key') || '';
+      const groqKey = getActiveGroqKey();
       if (groqKey) {
         if (onProgress) onProgress("Transcribing via Groq Whisper Cloud...");
         const parsed = await transcribeWithGroq(f, groqKey);
@@ -3440,7 +3444,7 @@ ${JSON.stringify(payload)}`;
       if (btn) { btn.disabled = true; btn.classList.add('opacity-50'); }
       try {
         const activeKey = (GEMINI_KEY || localStorage.getItem('omniscribe_gemini_key') || DEFAULT_GEMINI_KEY || '').trim();
-        const groqKey = (localStorage.getItem('omniscribe_groq_key') || '').trim();
+        const groqKey = getActiveGroqKey();
         let whisperRef = '';
         if (groqKey) {
           const wRes = await callGroqWhisperTurbo(sub.audioBlob, groqKey, 'retry_section.wav');
