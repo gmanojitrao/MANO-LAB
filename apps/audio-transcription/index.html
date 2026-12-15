@@ -274,11 +274,20 @@
         <input type="hidden" id="selectEngine" value="gemini">
       </div>
 
+      <!-- Pre-Transcription Manual Quality Checkup Reminder -->
+      <div class="p-3.5 rounded-2xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 flex items-start gap-3 text-xs text-amber-900 dark:text-amber-200">
+        <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5"></i>
+        <div>
+          <span class="font-extrabold">Manual Quality Checkup Reminder:</span>
+          Audio is processed in <strong>5-minute sections</strong> (transcribed first with strict Interviewer/Artisan speaker labels, then translated from the transcript). Always review flagged sections using the built-in 5-minute audio player, edit any wording or speaker labels side-by-side, or click <strong>"Retry with More Precision"</strong> where needed.
+        </div>
+      </div>
+
       <!-- Start Button -->
       <div class="pt-2 flex flex-col sm:flex-row items-center justify-between gap-4">
         <div class="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
           <i data-lucide="sparkles" class="w-4 h-4 text-indigo-500"></i>
-          <span>⚡ Automatic Gemini Cloud AI • Pure Native Script + Verbatim English Dialogue</span>
+          <span>⚡ 5-Min Sections • Transcribe First, Translate from Transcript • AI Quality Audit</span>
         </div>
         <button id="btnStartBatch" onclick="startBatchTranscription()" class="w-full sm:w-auto px-8 py-3 rounded-2xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-extrabold text-sm shadow-lg shadow-indigo-600/30 transition flex items-center justify-center gap-2">
           <i data-lucide="sparkles" class="w-4 h-4"></i>
@@ -318,6 +327,11 @@
     <!-- RESULTS & ARTISAN DOSSIERS HUB                               -->
     <!-- ============================================================ -->
     <div id="resultsHub" class="hidden space-y-6">
+
+      <!-- AI QUALITY AUDIT & MANUAL CHECKUP ATTENTION BANNER -->
+      <div id="qualityAttentionBanner" class="hidden bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-6 border-2 border-amber-300 dark:border-amber-700/70 shadow-sm space-y-3">
+        <!-- Populated dynamically by renderQualityAttentionBanner() -->
+      </div>
 
       <!-- MASTER BATCH SUMMARY & DOWNLOAD ACTIONS BAR -->
       <div class="bg-white dark:bg-slate-900 rounded-3xl p-6 sm:p-8 border border-slate-200 dark:border-slate-800 shadow-sm space-y-6">
@@ -444,40 +458,70 @@
         </div>
       </div>
 
-      <!-- Section Selector if multiple sections -->
+      <!-- Section Selector if multiple files or 5-min sections -->
       <div id="modalSectionTabs" class="px-5 py-2.5 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center gap-2 overflow-x-auto custom-scrollbar shrink-0"></div>
 
-      <!-- 2-COLUMN SIDE-BY-SIDE BILINGUAL READER BODY -->
-      <div class="flex-1 grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-200 dark:divide-slate-800 overflow-hidden">
-        
-        <!-- LEFT: NATIVE SCRIPT -->
-        <div class="flex flex-col h-full overflow-hidden bg-emerald-50/30 dark:bg-emerald-950/10">
-          <div class="p-3 px-5 border-b border-emerald-100 dark:border-emerald-950/40 flex items-center justify-between shrink-0 bg-emerald-50/60 dark:bg-emerald-950/20">
-            <span class="text-xs font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
-              <span>🗣️ Native Script (Original Spoken Language)</span>
-            </span>
-            <button onclick="copyModalColumn('native')" class="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline flex items-center gap-1">
+      <!-- 5-Minute Section Audio Player, Quality Alert & Precision Controls -->
+      <div id="modalSectionControlsBar" class="px-5 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-800/50 space-y-2.5 shrink-0">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div class="flex items-center gap-3 flex-1 min-w-0">
+            <span id="modalSectionTimeBadge" class="px-2.5 py-1 rounded-lg bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-mono text-[11px] font-bold shrink-0">00:00 - 05:00</span>
+            <audio id="modalSectionAudioPlayer" controls class="w-full max-w-md h-8 rounded-lg"></audio>
+            <span id="modalNoAudioNotice" class="hidden text-[11px] text-slate-400 italic">Raw audio available in live session</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <button type="button" id="btnRetryPrecision" onclick="retryCurrentSectionWithPrecision()" class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition cursor-pointer">
+              <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+              <span>Retry with More Precision</span>
+            </button>
+            <button type="button" id="btnRetranslateSection" onclick="retranslateCurrentSectionFromText()" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer">
+              <i data-lucide="languages" class="w-3.5 h-3.5"></i>
+              <span>Re-translate from Transcript</span>
+            </button>
+            <button type="button" id="btnSaveModalEdits" onclick="saveCurrentModalEdits(true)" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition cursor-pointer">
+              <i data-lucide="save" class="w-3.5 h-3.5"></i>
+              <span>Save Edits</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- AI Quality Alert for this 5-min section -->
+        <div id="modalSectionQualityAlert" class="hidden p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2"></div>
+
+        <!-- Bulk Speaker Reassignment Toolbar -->
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="toggleSelectAllModalTurns(true)" class="px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 cursor-pointer">Select All</button>
+            <button type="button" onclick="toggleSelectAllModalTurns(false)" class="px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold text-slate-500 dark:text-slate-400 hover:bg-slate-100 cursor-pointer">Clear</button>
+            <span class="text-slate-400 hidden sm:inline">|</span>
+            <span class="font-bold text-slate-600 dark:text-slate-300">Bulk Assign Selected:</span>
+            <button type="button" onclick="bulkAssignSelectedSpeaker('Artisan')" class="px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-950/60 dark:hover:bg-emerald-900 text-emerald-800 dark:text-emerald-300 font-bold cursor-pointer">🎨 Set as Artisan</button>
+            <button type="button" onclick="bulkAssignSelectedSpeaker('Interviewer')" class="px-2.5 py-1 rounded-lg bg-indigo-100 hover:bg-indigo-200 dark:bg-indigo-950/60 dark:hover:bg-indigo-900 text-indigo-800 dark:text-indigo-300 font-bold cursor-pointer">🎙️ Set as Interviewer</button>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="copyModalColumn('native')" class="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer">
               <i data-lucide="copy" class="w-3 h-3"></i>
               <span id="copyNativeBtnText">Copy Native</span>
             </button>
-          </div>
-          <div id="modalNativeContent" class="flex-1 p-5 overflow-y-auto custom-scrollbar space-y-3 text-sm leading-relaxed text-slate-800 dark:text-slate-200 font-sans"></div>
-        </div>
-
-        <!-- RIGHT: ENGLISH TRANSLATION -->
-        <div class="flex flex-col h-full overflow-hidden bg-indigo-50/30 dark:bg-indigo-950/10">
-          <div class="p-3 px-5 border-b border-indigo-100 dark:border-indigo-950/40 flex items-center justify-between shrink-0 bg-indigo-50/60 dark:bg-indigo-950/20">
-            <span class="text-xs font-bold text-indigo-800 dark:text-indigo-300 flex items-center gap-1.5">
-              <span>🌐 English Translation (Genuine Raw Dialogue)</span>
-            </span>
-            <button onclick="copyModalColumn('english')" class="text-[11px] font-semibold text-indigo-700 dark:text-indigo-400 hover:underline flex items-center gap-1">
+            <span class="text-slate-300">•</span>
+            <button type="button" onclick="copyModalColumn('english')" class="text-[11px] font-semibold text-indigo-700 dark:text-indigo-400 hover:underline flex items-center gap-1 cursor-pointer">
               <i data-lucide="copy" class="w-3 h-3"></i>
               <span id="copyEnglishBtnText">Copy English</span>
             </button>
           </div>
-          <div id="modalEnglishContent" class="flex-1 p-5 overflow-y-auto custom-scrollbar space-y-3 text-sm leading-relaxed text-slate-800 dark:text-slate-200 font-sans"></div>
         </div>
+      </div>
 
+      <!-- 2-COLUMN ALIGNED SIDE-BY-SIDE EDITABLE TRANSCRIPTION & TRANSLATION BODY -->
+      <div class="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-5 space-y-3 bg-slate-50/40 dark:bg-slate-950/30">
+        <div class="hidden md:grid grid-cols-2 gap-4 px-2 pb-1 text-xs font-extrabold uppercase tracking-wider">
+          <div class="text-emerald-700 dark:text-emerald-400">🗣️ Original Transcription (Native Script — Editable)</div>
+          <div class="text-indigo-700 dark:text-indigo-400">🌐 English Translation (From Transcript — Editable)</div>
+        </div>
+        <div id="modalSideBySideTurns" class="space-y-3"></div>
+        <!-- Hidden legacy containers kept for compatibility -->
+        <div id="modalNativeContent" class="hidden"></div>
+        <div id="modalEnglishContent" class="hidden"></div>
       </div>
 
     </div>
@@ -1488,7 +1532,7 @@
       };
     }
 
-    async function callGeminiContent(activeKey, prompt, filePart, isSegment = false) {
+    async function callGeminiContent(activeKey, prompt, filePart, isSegment = false, highPrecision = false) {
       let keys = getAllConfiguredGeminiKeys();
       if (activeKey && isValidGeminiKey(activeKey) && !keys.includes(activeKey)) {
         keys.unshift(activeKey);
@@ -1507,12 +1551,11 @@
         candidateKeys = [...candidateKeys.slice(offset), ...candidateKeys.slice(0, offset)];
       }
 
-      // Exclusively use verified, active, high-capacity (1,500 req/day per key) models
+      // Flagship Gemini 3 Flash (minimal/low thinking) + verified fast fallbacks
       const fallbackModels = [
-        "gemini-flash-lite-latest",
+        "gemini-3-flash-preview",
         "gemini-3.5-flash-lite",
-        "gemini-3.5-flash",
-        "gemini-flash-latest"
+        "gemini-flash-lite-latest"
       ];
 
       const safetySettings = [
@@ -1533,24 +1576,33 @@
               await new Promise(r => setTimeout(r, 300));
 
               const url = `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${k}`;
-              const res = await fetch(url, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  contents: [{
-                    parts: [
-                      { text: prompt },
-                      filePart
-                    ]
-                  }],
-                  generationConfig: {
-                    temperature: 0.1,
-                    maxOutputTokens: 8192,
-                    response_mime_type: "application/json"
-                  },
-                  safetySettings: safetySettings
-                })
-              });
+              const controller = new AbortController();
+              const timeoutId = setTimeout(() => controller.abort(), 120000);
+              let res;
+              try {
+                res = await fetch(url, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  signal: controller.signal,
+                  body: JSON.stringify({
+                    contents: [{
+                      parts: [
+                        { text: prompt },
+                        filePart
+                      ]
+                    }],
+                    generationConfig: {
+                      temperature: 0.1,
+                      maxOutputTokens: 8192,
+                      response_mime_type: "application/json",
+                      ...(m === "gemini-3-flash-preview" ? { thinkingConfig: { thinkingLevel: highPrecision ? "low" : "minimal" } } : {})
+                    },
+                    safetySettings: safetySettings
+                  })
+                });
+              } finally {
+                clearTimeout(timeoutId);
+              }
 
               if (!res.ok) {
                 const errJson = await res.json().catch(() => ({}));
@@ -1578,7 +1630,7 @@
               const rawText = candidate?.content?.parts?.[0]?.text || '';
               const parsed = extractJsonFromResponse(rawText);
               if (parsed) {
-                if (parsed.native_transcript || parsed.english_transcript) {
+                if ((Array.isArray(parsed.turns) && parsed.turns.length > 0) || parsed.native_transcript || parsed.english_transcript) {
                   return parsed;
                 }
                 // If rawText has substantial text, recover it even if JSON parsing had empty fields
@@ -1643,26 +1695,30 @@
       }
 
       const models = [
-        'gemini-flash-lite-latest',
+        'gemini-3-flash-preview',
         'gemini-3.5-flash-lite',
-        'gemini-3.5-flash'
+        'gemini-flash-lite-latest'
       ];
 
       for (const k of keys) {
         for (const m of models) {
           try {
             const url = `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${k}`;
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 60000);
             const resp = await fetch(url, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
+              signal: controller.signal,
               body: JSON.stringify({
                 contents: [{ parts: [{ text: prompt }] }],
                 generationConfig: {
                   temperature: 0.1,
-                  maxOutputTokens: 8192
+                  maxOutputTokens: 8192,
+                  ...(m === 'gemini-3-flash-preview' ? { thinkingConfig: { thinkingLevel: 'minimal' } } : {})
                 }
               })
-            });
+            }).finally(() => clearTimeout(timeoutId));
             if (resp.ok) {
               const data = await resp.json();
               const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
@@ -1682,60 +1738,143 @@
       return '';
     }
 
-    function buildAudioTranscriptionPrompt(artisanHint, sectionHint, isSegment = false, segmentInfo = '') {
+    function buildAudioTranscriptionPrompt(artisanHint, sectionHint, isSegment = false, segmentInfo = '', highPrecision = false) {
       const artisanLabel = (artisanHint && !artisanHint.toLowerCase().startsWith('voice') && !artisanHint.toLowerCase().startsWith('recording'))
         ? artisanHint
         : 'Artisan';
 
-      return `You are an elite, world-class verbatim field interview transcription engine for craft, ethnographic, and oral history documentation.
-Listen attentively to every single second of the provided audio recording.
+      return `You are an elite, publication-grade verbatim field interview transcription engine for craft and ethnographic documentation.
+${highPrecision ? 'HIGH-PRECISION RE-TRANSCRIPTION MODE: Listen with maximum acoustic scrutiny to every syllable, whisper, overlapping voice, and background-noise passage.' : 'Listen attentively to every single second of the provided audio recording.'}
 
-CORE MISSION OBJECTIVE:
-Produce an exhaustive, 100% complete, turn-by-turn verbatim transcript and an accurate English translation.
-DO NOT SKIP, ALTER, CONDENSE, OR SUMMARIZE A SINGLE WORD. Every sentence, question, answer, and detail from A to Z must be captured.
+STAGE 1 OBJECTIVE — TRANSCRIBE ONLY (NATIVE SPOKEN LANGUAGE):
+Focus 100% on accurate, complete verbatim transcription in the original spoken language first. Do NOT translate here.
+NEVER skip, condense, or summarize a single word. Capture every question, answer, and short affirmation ("हाँ", "जी", "ठीक है", "Yes", "No").
 
-SPEAKER DIARIZATION & IDENTIFICATION INTELLIGENCE:
-1. INTERVIEW / DIALOGUE (Two or more distinct people talking or taking turns):
-   - Intelligently identify the ROLES:
-     * "Interviewer": The researcher / documenter asking questions, probing about techniques, materials, process, history, prices, tools, family background, or workshop traditions.
-     * "Artisan": The craftsperson, master maker, artisan, weaver, potter, sculptor, painter, or respondent answering and explaining their craft. (Label as "Artisan" or "Artisan (${artisanLabel})").
-   - Prefix EVERY turn strictly with their role:
-     Interviewer: [Exact spoken words]
-     Artisan: [Exact spoken words]
-2. SINGLE SPEAKER / MONOLOGUE (Solo voice recording, single craftsperson monologue, dictation, uninterrupted narrative):
-   - If only ONE person is speaking throughout the recording without an interviewer asking questions:
-   - Output the pure verbatim text directly as natural spoken paragraphs.
-   - DO NOT fabricate fake "Interviewer:" or "Artisan:" tags if there is no interview occurring!
-3. MULTI-TURN ACCURACY:
-   - Capture every single turn completely.
-   - Never skip short answers or conversational affirmations (e.g. "हाँ", "जी हाँ", "बिलकुल", "ठीक है", "Yes", "No", "ना").
+STRICT SPEAKER ATTRIBUTION (MANDATORY FOR EVERY TURN):
+- EVERY turn MUST have "speaker" explicitly set to either "Interviewer" or "Artisan" (never omit speaker, never leave untagged text!).
+- "Interviewer": The researcher/documenter asking questions, guiding, or prompting.
+- "Artisan": The craftsperson/respondent (${artisanLabel}) answering, explaining their craft, or speaking in a solo monologue.
+- If only one person speaks in this clip, attribute their turns consistently to "Artisan" (or "Interviewer" if clearly the interviewer speaking).
 
-ORTHOGRAPHY & SCRIPT RULES:
-1. "native_transcript":
-   - Transcribe in the EXACT original spoken language using its official native script:
-     * Hindi / Awadhi / Bhojpuri / Rajasthani -> Devanagari script (देवनागरी)
-     * Bengali -> Bengali script (বাংলা লিপি)
-     * Tamil -> Tamil script (தமிழ்)
-     * Telugu -> Telugu script (తెలుగు)
-     * Gujarati -> Gujarati script (ગુજરાતી)
-     * English -> Standard English spelling
-   - NEVER output broken phonetic gibberish or nonsensical Latin character strings.
-2. "english_transcript":
-   - Provide a faithful, authentic, turn-by-turn English translation of the entire dialogue.
-   - Maintain the EXACT matching speaker labels (e.g. "Interviewer:", "Artisan:").
-   - If the audio is already in English, output the identical verbatim English text.
+NATIVE SCRIPT RULES:
+- Hindi / Awadhi / Bhojpuri / Rajasthani -> Devanagari script (देवनागरी)
+- Bengali -> Bengali script (বাংলা লিপি)
+- Tamil -> Tamil script (தமிழ்)
+- Telugu -> Telugu script (తెలుగు)
+- Gujarati -> Gujarati script (ગુજરાતી)
+- English -> Standard English spelling
+- NEVER output broken phonetic gibberish or timestamps inside text.
 
-${isSegment ? `NOTE: This is ${segmentInfo} of a continuous recording. Transcribe every word in this segment verbatim.` : ''}
+AI QUALITY & ATTENTION AUDIT (MANDATORY):
+Evaluate audio clarity in this section honestly:
+- "quality_status": "good" if clear and confident, OR "needs_attention" if there was background noise, low volume, overlapping speech, or parts where you could not clearly understand what the Artisan or Interviewer said.
+- "quality_issues": array of short issue tags (e.g. ["Background noise", "Unclear artisan speech", "Unclear interviewer speech", "Overlapping voices", "Low confidence"]), or [] if good.
+- "attention_reason": concise 1-sentence note telling the user exactly what needs manual checkup (or "" if good).
 
-Output STRICTLY a JSON object with this structure:
+${isSegment ? `NOTE: This is ${segmentInfo} of a continuous recording.` : ''}
+
+OUTPUT STRICTLY VALID JSON:
 {
   "detected_language": "Hindi",
   "is_multi_speaker": true,
   "artisan_name": "${artisanLabel}",
   "section_name": "${sectionHint || 'General Interview'}",
-  "native_transcript": "Interviewer: ...\\n\\nArtisan: ...",
-  "english_transcript": "Interviewer: ...\\n\\nArtisan: ..."
+  "quality_status": "good",
+  "quality_issues": [],
+  "attention_reason": "",
+  "turns": [
+    { "speaker": "Interviewer", "native_text": "चलिए आपका interview लेना शुरू करते हैं।" },
+    { "speaker": "Artisan", "native_text": "जी बिल्कुल, मैं अपने काम के बारे में बताता हूँ।" }
+  ]
 }`;
+    }
+
+    function normalizeSpeakerRole(rawSpeaker) {
+      const s = String(rawSpeaker || '').trim().toLowerCase();
+      if (/^(interviewer|question|host|researcher|speaker\s*1)\b/.test(s)) return 'Interviewer';
+      return 'Artisan';
+    }
+
+    function normalizeParsedTurns(parsed) {
+      if (!parsed) return [];
+      if (Array.isArray(parsed.turns) && parsed.turns.length > 0) {
+        return parsed.turns
+          .map(t => ({
+            speaker: normalizeSpeakerRole(t.speaker),
+            native_text: String(t.native_text || t.text || '').trim(),
+            english_text: String(t.english_text || '').trim()
+          }))
+          .filter(t => t.native_text.length > 0);
+      }
+      const raw = String(parsed.native_transcript || '').trim();
+      if (!raw || raw.startsWith('[No audible')) return [];
+      const lines = raw.split('\n').map(l => l.trim()).filter(Boolean);
+      const out = [];
+      for (const line of lines) {
+        const m = line.match(/^([^:]{2,35}):\s*(.+)$/);
+        if (m) {
+          out.push({ speaker: normalizeSpeakerRole(m[1]), native_text: m[2].trim(), english_text: '' });
+        } else {
+          out.push({ speaker: 'Artisan', native_text: line, english_text: '' });
+        }
+      }
+      return out;
+    }
+
+    async function translateTurnsFromTranscriptOnly(turns, activeKey, detectedLang = '') {
+      if (!turns || turns.length === 0) return [];
+      const allText = turns.map(t => t.native_text).join(' ');
+      if (isPredominantlyEnglish(allText)) {
+        return turns.map(t => ({ ...t, english_text: t.native_text }));
+      }
+
+      const payload = turns.map((t, idx) => ({ idx, speaker: t.speaker, native_text: t.native_text }));
+      const trPrompt = `You are an elite verbatim translator.
+Translate ONLY from the provided transcribed text below (turn by turn, 1-to-1).
+RULES:
+1. Translate each turn accurately into natural, faithful English without skipping, adding, or summarizing any word.
+2. Preserve the exact "idx" and "speaker" ("Interviewer" or "Artisan") for every single turn.
+3. If a turn is already in English, keep it in English.
+4. Output STRICTLY a valid JSON array: [{"idx":0,"speaker":"Interviewer","english_text":"..."}]
+
+TRANSCRIBED TURNS (${detectedLang || 'Original Language'}):
+${JSON.stringify(payload)}`;
+
+      const rawResp = await callGeminiTextTranslation(trPrompt, activeKey);
+      const parsedArr = extractJsonFromResponse(rawResp);
+      if (Array.isArray(parsedArr)) {
+        const byIdx = new Map();
+        parsedArr.forEach(item => {
+          if (item && typeof item.idx === 'number' && item.english_text) {
+            byIdx.set(item.idx, String(item.english_text).trim());
+          }
+        });
+        return turns.map((t, idx) => ({
+          ...t,
+          english_text: byIdx.get(idx) || t.english_text || t.native_text
+        }));
+      }
+
+      // Fallback plain-text translation preserving speaker labels
+      const fallbackText = turns.map(t => `${t.speaker}: ${t.native_text}`).join('\n\n');
+      const fbPrompt = `Translate each line into natural verbatim English, keeping the exact "Interviewer:" or "Artisan:" prefix on every line:\n\n${fallbackText}`;
+      const fbResp = await callGeminiTextTranslation(fbPrompt, activeKey);
+      if (fbResp) {
+        const fbLines = fbResp.split('\n').map(l => l.trim()).filter(Boolean);
+        return turns.map((t, idx) => {
+          const line = fbLines[idx] || '';
+          const m = line.match(/^(?:Interviewer|Artisan)[^:]*:\s*(.*)$/i);
+          return { ...t, english_text: (m ? m[1] : line) || t.native_text };
+        });
+      }
+      return turns.map(t => ({ ...t, english_text: t.native_text }));
+    }
+
+    function formatTurnsToText(turns, field = 'native_text') {
+      return (turns || [])
+        .map(t => `${normalizeSpeakerRole(t.speaker)}: ${(t[field] || '').trim()}`)
+        .filter(line => !line.endsWith(':'))
+        .join('\n\n');
     }
 
     async function transcribeAudioFileWithGemini(file, artisanHint = '', sectionHint = '', onProgress = null) {
@@ -1748,270 +1887,171 @@ Output STRICTLY a JSON object with this structure:
 
       const ext = (file.name || '').split('.').pop().toLowerCase().trim();
       const mimeType = getAccurateAudioMimeType(file.name);
+      const fmtTime = (sec) => `${('0' + Math.floor(sec / 60)).slice(-2)}:${('0' + Math.floor(sec % 60)).slice(-2)}`;
 
       let decoded = null;
-      // Raw .aac (ADTS) is not supported by Web Audio decodeAudioData in Chromium; bypass directly to container streaming
+      let decodeErrorReason = '';
       if (ext !== 'aac' && ext !== 'amr' && ext !== '3gp') {
         try {
           decoded = await decodeAndResampleAudio(file, 16000);
         } catch (decodeErr) {
-          console.warn(`Web Audio decode failed on ${file.name}, using direct container streaming:`, decodeErr);
+          decodeErrorReason = decodeErr.message || 'Unsupported codec or corrupted audio stream';
+          console.warn(`Web Audio decode failed on ${file.name}, using container fallback:`, decodeErrorReason);
         }
       }
 
-      // Case 1: Audio decoded into 16kHz PCM samples
+      const subSections = [];
+      let totalDurationSec = 0;
+
+      // Case 1: Audio decoded into 16kHz PCM samples -> Clean 5-minute (300s) sections
       if (decoded && decoded.samples && decoded.samples.length > 0) {
         const { samples, duration } = decoded;
-        const totalDurationMins = (duration / 60).toFixed(1);
-
-        const CHUNK_DURATION_SEC = 90;
-        const OVERLAP_SEC = 2.5;
+        totalDurationSec = duration;
+        const CHUNK_DURATION_SEC = 300; // 5-minute sections
+        const OVERLAP_SEC = 2.0;
         const CHUNK_SAMPLES = Math.floor(16000 * CHUNK_DURATION_SEC);
         const OVERLAP_SAMPLES = Math.floor(16000 * OVERLAP_SEC);
         const STEP_SAMPLES = CHUNK_SAMPLES - OVERLAP_SAMPLES;
-
-        // If audio <= 120 seconds (2 minutes), process as a single pass
-        if (duration <= 120) {
-          if (onProgress) onProgress(`Transcribing audio (${Math.round(duration)}s) via Google Gemini Cloud AI...`, 0.25);
-          const wavBuffer = encodeWAV(samples, 16000);
-          const b64 = await arrayBufferToBase64(wavBuffer);
-          const filePart = {
-            inline_data: {
-              mime_type: "audio/wav",
-              data: b64
-            }
-          };
-
-          const prompt = buildAudioTranscriptionPrompt(artisanHint, sectionHint, false);
-          if (onProgress) onProgress(`Transcribing speech turns with Google Gemini...`, 0.60);
-          const parsed = await callGeminiContent(activeKey, prompt, filePart, false);
-          parsed.duration_seconds = Math.round(duration);
-          parsed.duration_formatted = `${Math.floor(duration / 60)}:${('0' + Math.floor(duration % 60)).slice(-2)}`;
-          parsed.artisan_name = parsed.artisan_name || artisanHint || 'Artisan';
-          parsed.title = parsed.artisan_name;
-
-          if (parsed.native_transcript && (!parsed.english_transcript || !parsed.english_transcript.trim() || parsed.english_transcript === parsed.native_transcript)) {
-            if (!isPredominantlyEnglish(parsed.native_transcript)) {
-              if (onProgress) onProgress(`Translating verbatim dialogue to English...`, 0.85);
-              try {
-                const trPrompt = `You are an elite, world-class verbatim interview translator.
-Translate the following interview dialogue turns into natural, genuine English verbatim without additions, omissions, or editorial commentary.
-Keep identical matching speaker labels (e.g. "Interviewer: ...", "Artisan: ...").
-Translate every single turn completely and accurately from start to finish.
-
-ORIGINAL DIALOGUE:
-${parsed.native_transcript}
-
-OUTPUT ONLY THE TRANSLATED DIALOGUE WITHOUT ANY PREAMBLE OR COMMENTARY.`;
-                parsed.english_transcript = await callGeminiTextTranslation(trPrompt, activeKey);
-              } catch (trErr) {
-                parsed.english_transcript = parsed.native_transcript;
-              }
-            } else {
-              parsed.english_transcript = parsed.native_transcript;
-            }
-          }
-
-          if (onProgress) onProgress(`Verbatim transcript generated successfully`, 1.0);
-          return parsed;
-        }
-
-        // Multi-chunk transcription for longer files (>120s)
-        const totalChunks = Math.ceil(samples.length / STEP_SAMPLES);
-        const allNativeParts = [];
-        const allEnglishParts = [];
-        let detectedLanguage = "Hindi / Indic";
-        let isMultiSpeaker = false;
-        let finalArtisan = artisanHint;
+        const totalChunks = duration <= 315 ? 1 : Math.ceil(samples.length / STEP_SAMPLES);
 
         for (let k = 0; k < totalChunks; k++) {
-          const startSample = k * STEP_SAMPLES;
-          const endSample = Math.min(startSample + CHUNK_SAMPLES, samples.length);
+          const startSample = totalChunks === 1 ? 0 : k * STEP_SAMPLES;
+          const endSample = totalChunks === 1 ? samples.length : Math.min(startSample + CHUNK_SAMPLES, samples.length);
           if (startSample >= samples.length) break;
-
           const startSec = Math.floor(startSample / 16000);
           const endSec = Math.floor(endSample / 16000);
-          const startMin = Math.floor(startSec / 60);
-          const endMin = Math.floor(endSec / 60);
-
-          if (onProgress) {
-            onProgress(`Transcribing segment ${k + 1} of ${totalChunks} (${startMin}m-${endMin}m of ${totalDurationMins}m)...`, (k) / totalChunks);
-          }
-
-          try {
-            const chunkSamples = samples.subarray(startSample, endSample);
-            const wavBuffer = encodeWAV(chunkSamples, 16000);
-            const b64 = await arrayBufferToBase64(wavBuffer);
-            const filePart = {
-              inline_data: {
-                mime_type: "audio/wav",
-                data: b64
-              }
-            };
-
-            const segmentInfo = `segment ${k + 1} of ${totalChunks} (~min ${startMin} to ${endMin})`;
-            const chunkPrompt = buildAudioTranscriptionPrompt(artisanHint, sectionHint, true, segmentInfo);
-            const chunkResult = await callGeminiContent(activeKey, chunkPrompt, filePart, true);
-
-            if (chunkResult) {
-              if (chunkResult.detected_language) detectedLanguage = chunkResult.detected_language;
-              if (chunkResult.is_multi_speaker) isMultiSpeaker = true;
-              if (chunkResult.artisan_name && !artisanHint) finalArtisan = chunkResult.artisan_name;
-
-              if (chunkResult.native_transcript && chunkResult.native_transcript.trim()) {
-                allNativeParts.push(chunkResult.native_transcript.trim());
-              }
-              if (chunkResult.english_transcript && chunkResult.english_transcript.trim()) {
-                allEnglishParts.push(chunkResult.english_transcript.trim());
-              }
-            }
-          } catch (chunkErr) {
-            console.warn(`Segment ${k + 1} of ${totalChunks} warning:`, chunkErr.message);
-          }
-
-          if (onProgress) {
-            onProgress(`Segment ${k + 1} of ${totalChunks} complete`, (k + 1) / totalChunks);
-          }
+          const wavBuffer = encodeWAV(samples.subarray(startSample, endSample), 16000);
+          const wavBlob = new Blob([wavBuffer], { type: 'audio/wav' });
+          subSections.push({
+            section_idx: k + 1,
+            start_seconds: startSec,
+            end_seconds: endSec,
+            start_formatted: fmtTime(startSec),
+            end_formatted: fmtTime(endSec),
+            audioBlob: wavBlob,
+            audioMimeType: 'audio/wav',
+            turns: [],
+            native_text: '',
+            english_text: '',
+            quality_status: 'good',
+            quality_issues: [],
+            attention_reason: ''
+          });
         }
-
-        const combinedNative = allNativeParts.join("\n\n").trim();
-        let combinedEnglish = allEnglishParts.join("\n\n").trim();
-
-        const finalNative = combinedNative || "[No audible dialogue detected in recording]";
-        let finalEnglish = combinedEnglish || "[No audible dialogue detected in recording]";
-
-        if (combinedNative && (!combinedEnglish || !combinedEnglish.trim() || combinedEnglish === combinedNative)) {
-          if (!isPredominantlyEnglish(combinedNative)) {
-            if (onProgress) onProgress(`Translating full dialogue to English...`, 0.95);
-            try {
-              const trPrompt = `You are an elite, world-class verbatim interview translator.
-Translate the following interview dialogue turns into natural, genuine English verbatim without additions, omissions, or editorial commentary.
-Keep identical matching speaker labels (e.g. "Interviewer: ...", "Artisan: ...").
-Translate every single turn completely and accurately from start to finish without leaving a single word out.
-
-ORIGINAL DIALOGUE:
-${combinedNative}
-
-OUTPUT ONLY THE TRANSLATED DIALOGUE WITHOUT ANY PREAMBLE OR COMMENTARY.`;
-              finalEnglish = await callGeminiTextTranslation(trPrompt, activeKey);
-            } catch (trErr) {
-              finalEnglish = combinedNative;
-            }
-          } else {
-            finalEnglish = combinedNative;
-          }
+      } else {
+        // Case 2: Container fallback (.aac, .amr, .3gp, or un-decoded stream)
+        if (onProgress) onProgress(`Reading audio container (${(file.size / (1024 * 1024)).toFixed(1)} MB)...`, 0.1);
+        const arrayBuffer = await file.arrayBuffer();
+        if (!arrayBuffer || arrayBuffer.byteLength < 512) {
+          throw new Error(`Audio file "${file.name}" is empty or unreadable (${decodeErrorReason || '0 bytes'}).`);
         }
-
-        return {
-          title: finalArtisan || file.name.replace(/\.[^/.]+$/, ''),
-          artisan_name: finalArtisan || artisanHint || 'Artisan',
-          section_name: sectionHint,
-          detected_language: detectedLanguage,
-          is_multi_speaker: isMultiSpeaker,
-          native_transcript: finalNative,
-          english_transcript: finalEnglish,
-          duration_seconds: Math.round(duration),
-          duration_formatted: `${Math.floor(duration / 60)}:${('0' + Math.floor(duration % 60)).slice(-2)}`
-        };
+        const rawChunks = (file.size <= 12 * 1024 * 1024)
+          ? [arrayBuffer]
+          : sliceAudioContainer(arrayBuffer, 6 * 1024 * 1024, ext);
+        totalDurationSec = Math.max(30, Math.round((file.size / (128 * 1024 / 8))));
+        rawChunks.forEach((buf, idx) => {
+          const estStart = idx * 300;
+          const estEnd = Math.min((idx + 1) * 300, totalDurationSec);
+          subSections.push({
+            section_idx: idx + 1,
+            start_seconds: estStart,
+            end_seconds: estEnd,
+            start_formatted: fmtTime(estStart),
+            end_formatted: fmtTime(estEnd),
+            audioBlob: new Blob([buf], { type: mimeType }),
+            audioMimeType: mimeType,
+            turns: [],
+            native_text: '',
+            english_text: '',
+            quality_status: 'good',
+            quality_issues: [],
+            attention_reason: ''
+          });
+        });
       }
 
-      // Case 2: Direct audio container streaming (handles raw .aac, .amr, .3gp, or files of ANY size!)
-      if (onProgress) onProgress(`Reading audio container (${(file.size / (1024 * 1024)).toFixed(1)} MB)...`, 0.1);
-      const arrayBuffer = await file.arrayBuffer();
+      if (subSections.length === 0) {
+        throw new Error(`Could not extract any playable audio sections from "${file.name}".`);
+      }
 
-      // If file <= 12MB, send intact. If larger or raw AAC/MP3, slice into 6MB chunks to stay well under Gemini 20MB limit
-      const rawChunks = (file.size <= 12 * 1024 * 1024)
-        ? [arrayBuffer]
-        : sliceAudioContainer(arrayBuffer, 6 * 1024 * 1024, ext);
-      const totalRawChunks = rawChunks.length;
-
-      const allNativeParts = [];
-      const allEnglishParts = [];
-      let detectedLang = 'Hindi / Indic';
-      let isMulti = false;
+      // STAGE 1: TRANSCRIBE FIRST (All 5-min sections in parallel across 7 keys)
+      let detectedLanguage = "Hindi / Indic";
+      let isMultiSpeaker = false;
       let finalArtisan = artisanHint;
+      let completedTranscribe = 0;
 
-      for (let cIdx = 0; cIdx < totalRawChunks; cIdx++) {
-        const chunkBuf = rawChunks[cIdx];
-        if (onProgress) {
-          onProgress(`Transcribing audio part ${cIdx + 1} of ${totalRawChunks} (${(chunkBuf.byteLength / (1024 * 1024)).toFixed(1)} MB)...`, (cIdx + 0.1) / totalRawChunks);
-        }
+      const keysCount = Math.max(1, getAllConfiguredGeminiKeys().length);
+      const maxWorkers = Math.min(keysCount, subSections.length);
+      let nextSecIdx = 0;
 
-        try {
-          const b64Data = await arrayBufferToBase64(chunkBuf);
-          const filePart = {
-            inline_data: {
-              mime_type: mimeType,
-              data: b64Data
-            }
-          };
-
-          const segmentInfo = totalRawChunks > 1 ? `part ${cIdx + 1} of ${totalRawChunks}` : '';
-          const prompt = buildAudioTranscriptionPrompt(artisanHint, sectionHint, totalRawChunks > 1, segmentInfo);
-          const chunkResult = await callGeminiContent(activeKey, prompt, filePart, totalRawChunks > 1);
-
-          if (chunkResult) {
-            if (chunkResult.detected_language) detectedLang = chunkResult.detected_language;
-            if (chunkResult.is_multi_speaker) isMulti = true;
-            if (chunkResult.artisan_name && !artisanHint) finalArtisan = chunkResult.artisan_name;
-
-            if (chunkResult.native_transcript && chunkResult.native_transcript.trim()) {
-              allNativeParts.push(chunkResult.native_transcript.trim());
-            }
-            if (chunkResult.english_transcript && chunkResult.english_transcript.trim()) {
-              allEnglishParts.push(chunkResult.english_transcript.trim());
-            }
+      async function transcribeSectionWorker() {
+        while (nextSecIdx < subSections.length) {
+          const sIdx = nextSecIdx++;
+          const sec = subSections[sIdx];
+          if (onProgress) {
+            onProgress(`Stage 1 (Transcribe): Section ${sec.section_idx}/${subSections.length} (${sec.start_formatted}-${sec.end_formatted})...`, (completedTranscribe / subSections.length) * 0.65);
           }
-        } catch (chunkErr) {
-          console.warn(`Part ${cIdx + 1} of ${totalRawChunks} warning:`, chunkErr.message);
-        }
 
-        if (onProgress) {
-          onProgress(`Audio part ${cIdx + 1} of ${totalRawChunks} complete`, (cIdx + 1) / totalRawChunks);
+          const b64 = await blobToBase64(sec.audioBlob);
+          const filePart = { inline_data: { mime_type: sec.audioMimeType, data: b64 } };
+          const segInfo = subSections.length > 1 ? `5-min section ${sec.section_idx} of ${subSections.length} (${sec.start_formatted}-${sec.end_formatted})` : '';
+          const prompt = buildAudioTranscriptionPrompt(artisanHint, sectionHint, subSections.length > 1, segInfo, false);
+
+          const res = await callGeminiContent(activeKey, prompt, filePart, subSections.length > 1, false);
+          if (res) {
+            if (res.detected_language) detectedLanguage = res.detected_language;
+            if (res.is_multi_speaker) isMultiSpeaker = true;
+            if (res.artisan_name && !artisanHint) finalArtisan = res.artisan_name;
+
+            sec.turns = normalizeParsedTurns(res);
+            sec.quality_status = (res.quality_status === 'needs_attention' || sec.turns.length === 0) ? 'needs_attention' : 'good';
+            sec.quality_issues = Array.isArray(res.quality_issues) ? res.quality_issues : [];
+            sec.attention_reason = res.attention_reason || (sec.turns.length === 0 ? 'No clear speech captured in this 5-minute section; please listen and verify.' : '');
+            sec.native_text = formatTurnsToText(sec.turns, 'native_text');
+          }
+          completedTranscribe++;
         }
       }
 
-      const combinedNative = allNativeParts.join("\n\n").trim();
-      let combinedEnglish = allEnglishParts.join("\n\n").trim();
+      const tWorkers = [];
+      for (let w = 0; w < maxWorkers; w++) tWorkers.push(transcribeSectionWorker());
+      await Promise.all(tWorkers);
 
-      const finalNative = combinedNative || "[No audible dialogue detected in recording]";
-      let finalEnglish = combinedEnglish || "[No audible dialogue detected in recording]";
+      // Check if entire file failed to yield any speech
+      const totalTurns = subSections.reduce((sum, s) => sum + s.turns.length, 0);
+      if (totalTurns === 0) {
+        throw new Error(`No transcribable speech could be extracted from "${file.name}" (${decodeErrorReason || 'audio may be silent, corrupted, or unintelligible'}).`);
+      }
 
-      if (combinedNative && (!combinedEnglish || !combinedEnglish.trim() || combinedEnglish === combinedNative)) {
-        if (!isPredominantlyEnglish(combinedNative)) {
-          if (onProgress) onProgress("Translating dialogue to English...", 0.95);
-          try {
-            const trPrompt = `You are an elite, world-class verbatim interview translator.
-Translate the following interview dialogue turns into natural, genuine English verbatim without additions, omissions, or editorial commentary.
-Keep identical matching speaker labels (e.g. "Interviewer: ...", "Artisan: ...").
-Translate every single turn completely and accurately from start to finish.
-
-ORIGINAL DIALOGUE:
-${combinedNative}
-
-OUTPUT ONLY THE TRANSLATED DIALOGUE WITHOUT ANY PREAMBLE OR COMMENTARY.`;
-            finalEnglish = await callGeminiTextTranslation(trPrompt, activeKey);
-          } catch (trErr) {
-            finalEnglish = combinedNative;
-          }
-        } else {
-          finalEnglish = combinedNative;
+      // STAGE 2: TRANSLATE ONLY FROM TRANSCRIBED TEXT (Turn-by-Turn, 1:1)
+      for (let i = 0; i < subSections.length; i++) {
+        const sec = subSections[i];
+        if (onProgress) {
+          onProgress(`Stage 2 (Translate from Transcript): Section ${sec.section_idx}/${subSections.length}...`, 0.65 + ((i + 1) / subSections.length) * 0.35);
+        }
+        if (sec.turns.length > 0) {
+          sec.turns = await translateTurnsFromTranscriptOnly(sec.turns, activeKey, detectedLanguage);
+          sec.native_text = formatTurnsToText(sec.turns, 'native_text');
+          sec.english_text = formatTurnsToText(sec.turns, 'english_text');
         }
       }
 
-      // Approximate duration from file size (approx 1MB per minute of standard 128kbps audio)
-      const estSec = Math.max(30, Math.round((file.size / (128 * 1024 / 8))));
+      const combinedNative = subSections.map(s => s.native_text).filter(Boolean).join('\n\n').trim();
+      const combinedEnglish = subSections.map(s => s.english_text).filter(Boolean).join('\n\n').trim();
+
+      if (onProgress) onProgress(`Completed ${subSections.length} 5-min section(s) cleanly`, 1.0);
 
       return {
         title: finalArtisan || file.name.replace(/\.[^/.]+$/, ''),
         artisan_name: finalArtisan || artisanHint || 'Artisan',
         section_name: sectionHint,
-        detected_language: detectedLang,
-        is_multi_speaker: isMulti,
-        native_transcript: finalNative,
-        english_transcript: finalEnglish,
-        duration_seconds: estSec,
-        duration_formatted: `${Math.floor(estSec / 60)}:${('0' + Math.floor(estSec % 60)).slice(-2)}`
+        detected_language: detectedLanguage,
+        is_multi_speaker: isMultiSpeaker,
+        native_transcript: combinedNative,
+        english_transcript: combinedEnglish,
+        sub_sections: subSections,
+        duration_seconds: Math.round(totalDurationSec),
+        duration_formatted: fmtTime(totalDurationSec)
       };
     }
 
@@ -2136,6 +2176,8 @@ OUTPUT ONLY THE TRANSLATED DIALOGUE WITHOUT ANY PREAMBLE OR COMMENTARY.`;
               const finalTitle = parsed.artisan_name || parsed.title || artisanHint || (isGeneric ? 'Voice Recording' : stem);
               results[i] = {
                 filename: filename,
+                status: 'ok',
+                error_reason: '',
                 duration_seconds: parsed.duration_seconds || 0,
                 duration_formatted: parsed.duration_formatted || "Standard",
                 language_detected: parsed.detected_language || "English",
@@ -2145,6 +2187,7 @@ OUTPUT ONLY THE TRANSLATED DIALOGUE WITHOUT ANY PREAMBLE OR COMMENTARY.`;
                 romanized_text: "",
                 artisan_name: finalTitle,
                 section_name: parsed.section_name || sectionHint,
+                sub_sections: parsed.sub_sections || [],
                 segments: parsed.segments || [],
                 chunks_info: [],
                 engine_used: parsed.engine_used || "Google Gemini Cloud AI",
@@ -2152,18 +2195,21 @@ OUTPUT ONLY THE TRANSLATED DIALOGUE WITHOUT ANY PREAMBLE OR COMMENTARY.`;
               };
             } else {
               hadErrors = true;
-              const errMsg = fileError ? fileError.message : 'Transcription could not decode speech';
+              const errMsg = fileError ? fileError.message : 'Audio could not be decoded or contained no transcribable speech';
               console.error(`Failed all 3 attempts for ${filename}:`, errMsg);
               results[i] = {
                 filename: filename,
+                status: 'failed',
+                error_reason: errMsg,
                 duration_seconds: 0,
-                duration_formatted: "Error",
+                duration_formatted: "Failed",
                 language_detected: "Failed",
                 confidence: 0,
-                native_text: `[Transcription Error on ${filename}: ${errMsg}]`,
-                english_text: `[Transcription Error on ${filename}: ${errMsg}]`,
+                native_text: `[Cannot transcribe ${filename}: ${errMsg}]`,
+                english_text: `[Cannot translate ${filename}: ${errMsg}]`,
                 artisan_name: artisanHint || filename,
                 section_name: sectionHint,
+                sub_sections: [],
                 segments: [],
                 chunks_info: [],
                 engine_used: "Google Gemini Cloud AI",
@@ -2410,9 +2456,109 @@ OUTPUT ONLY THE TRANSLATED DIALOGUE WITHOUT ANY PREAMBLE OR COMMENTARY.`;
       const allFilesBadge = document.getElementById('allFilesCountBadge');
       if (allFilesBadge) allFilesBadge.textContent = `${batchResults.length} files`;
 
+      renderQualityAttentionBanner();
       renderArtisanCards();
       renderAllFilesList();
       if (window.lucide) lucide.createIcons();
+    }
+
+    function renderQualityAttentionBanner() {
+      const banner = document.getElementById('qualityAttentionBanner');
+      if (!banner) return;
+
+      const failedFiles = [];
+      const attentionSections = [];
+
+      batchResults.forEach((track, tIdx) => {
+        if (track.status === 'failed' || track.language_detected === 'Failed') {
+          failedFiles.push({
+            filename: track.filename,
+            reason: track.error_reason || 'Audio format unsupported or contained no transcribable speech.'
+          });
+        }
+        (track.sub_sections || []).forEach((sub, sIdx) => {
+          if (sub.quality_status === 'needs_attention') {
+            attentionSections.push({
+              trackIdx: tIdx,
+              subIdx: sIdx,
+              artisan: track.artisan_name || 'Artisan',
+              filename: track.filename,
+              timeframe: `${sub.start_formatted} - ${sub.end_formatted}`,
+              issues: (sub.quality_issues || []).join(', ') || 'Needs manual checkup',
+              reason: sub.attention_reason || 'Background noise or unclear speech detected.'
+            });
+          }
+        });
+      });
+
+      if (failedFiles.length === 0 && attentionSections.length === 0) {
+        banner.classList.remove('hidden');
+        banner.className = 'bg-emerald-50/70 dark:bg-emerald-950/20 rounded-3xl p-4 sm:p-5 border border-emerald-200 dark:border-emerald-800/60 shadow-sm flex items-center justify-between gap-3 text-xs text-emerald-900 dark:text-emerald-200';
+        banner.innerHTML = `
+          <div class="flex items-center gap-2.5">
+            <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-600 shrink-0"></i>
+            <span><strong>AI Quality Check Complete:</strong> All 5-minute sections look clean. Reminder: please spot-check any section manually using the side-by-side audio player before final export.</span>
+          </div>
+        `;
+        return;
+      }
+
+      banner.classList.remove('hidden');
+      banner.className = 'bg-amber-50/90 dark:bg-amber-950/30 rounded-3xl p-5 sm:p-6 border-2 border-amber-300 dark:border-amber-700/70 shadow-sm space-y-4';
+
+      let html = `
+        <div class="flex items-start justify-between gap-3">
+          <div class="flex items-start gap-2.5">
+            <i data-lucide="alert-triangle" class="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5"></i>
+            <div>
+              <h3 class="text-sm font-extrabold text-amber-950 dark:text-amber-100">AI Quality Audit: Manual Checkup Required</h3>
+              <p class="text-xs text-amber-800 dark:text-amber-300 mt-0.5">Review the flagged files and 5-minute sections below before downloading or using the transcripts.</p>
+            </div>
+          </div>
+        </div>
+      `;
+
+      if (failedFiles.length > 0) {
+        html += `
+          <div class="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 space-y-1.5">
+            <div class="text-xs font-extrabold text-rose-800 dark:text-rose-200">⛔ Files That Could Not Be Transcribed / Translated (${failedFiles.length}):</div>
+            ${failedFiles.map(f => `
+              <div class="text-xs text-rose-700 dark:text-rose-300">• <strong>${escapeHTML(f.filename)}</strong> — ${escapeHTML(f.reason)}</div>
+            `).join('')}
+          </div>
+        `;
+      }
+
+      if (attentionSections.length > 0) {
+        html += `
+          <div class="space-y-2">
+            <div class="text-xs font-extrabold text-amber-900 dark:text-amber-200">⚠️ 5-Minute Sections Flagged for Manual Checkup (${attentionSections.length}):</div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-60 overflow-y-auto custom-scrollbar pr-1">
+              ${attentionSections.map(item => `
+                <div class="p-3 rounded-2xl bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800/60 flex items-start justify-between gap-3 text-xs">
+                  <div class="space-y-0.5 min-w-0">
+                    <div class="font-bold text-slate-900 dark:text-white truncate">${escapeHTML(item.filename)} <span class="font-mono text-amber-700 dark:text-amber-400">(${item.timeframe})</span></div>
+                    <div class="text-[11px] font-semibold text-amber-700 dark:text-amber-400">${escapeHTML(item.issues)}</div>
+                    <div class="text-[11px] text-slate-600 dark:text-slate-400">${escapeHTML(item.reason)}</div>
+                  </div>
+                  <button type="button" onclick="openModalAtSection(${item.trackIdx}, ${item.subIdx})" class="px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-white font-bold text-[11px] shrink-0 cursor-pointer">Check Audio</button>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }
+
+      banner.innerHTML = html;
+    }
+
+    function openModalAtSection(trackIdx, subIdx = 0) {
+      const track = batchResults[trackIdx];
+      if (!track) return;
+      openDialogueModalForArtisan(track.artisan_name || 'Artisan');
+      const sections = batchResults.filter(r => (r.artisan_name || '').toLowerCase() === (track.artisan_name || '').toLowerCase());
+      const fileTabIdx = Math.max(0, sections.findIndex(s => s.filename === track.filename));
+      loadModalSection(sections, fileTabIdx, subIdx);
     }
 
     function scrollToResults() {
@@ -2565,15 +2711,21 @@ OUTPUT ONLY THE TRANSLATED DIALOGUE WITHOUT ANY PREAMBLE OR COMMENTARY.`;
       container.innerHTML = '';
 
       batchResults.forEach((track, idx) => {
+        const isFailed = track.status === 'failed' || track.language_detected === 'Failed';
+        const attnCount = (track.sub_sections || []).filter(s => s.quality_status === 'needs_attention').length;
         const row = document.createElement('div');
         row.className = 'py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 last:border-0';
         row.innerHTML = `
           <div class="flex items-center gap-3">
-            <span class="w-6 h-6 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500 flex items-center justify-center text-xs font-mono font-bold shrink-0">
+            <span class="w-6 h-6 rounded-lg ${isFailed ? 'bg-rose-100 text-rose-600' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'} flex items-center justify-center text-xs font-mono font-bold shrink-0">
               ${idx + 1}
             </span>
             <div>
-              <div class="text-xs font-bold text-slate-900 dark:text-white">${escapeQuotes(track.filename)}</div>
+              <div class="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
+                <span>${escapeQuotes(track.filename)}</span>
+                ${isFailed ? `<span class="px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 text-[10px] font-extrabold">Failed</span>` : ''}
+                ${attnCount > 0 ? `<span class="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 text-[10px] font-bold">⚠️ ${attnCount} Section(s) Need Checkup</span>` : ''}
+              </div>
               <div class="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-2 mt-0.5">
                 <span>👤 ${escapeQuotes(track.artisan_name || 'Artisan')}</span>
                 <span>•</span>
@@ -2581,10 +2733,12 @@ OUTPUT ONLY THE TRANSLATED DIALOGUE WITHOUT ANY PREAMBLE OR COMMENTARY.`;
                 <span>•</span>
                 <span class="font-mono">${track.duration_formatted}</span>
               </div>
+              ${isFailed && track.error_reason ? `<div class="text-[11px] text-rose-600 dark:text-rose-400 mt-0.5">Reason: ${escapeHTML(track.error_reason)}</div>` : ''}
             </div>
           </div>
 
-          <div class="flex items-center gap-1.5">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <button type="button" onclick="openModalAtSection(${idx}, 0)" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition cursor-pointer">Side-by-Side Edit</button>
             <button type="button" onclick="downloadFileDocx(${idx}, event)" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-blue-600 dark:text-blue-400 text-xs font-semibold hover:bg-slate-200 dark:hover:bg-slate-700 transition cursor-pointer" title="Download DOCX">DOCX</button>
             <button type="button" onclick="downloadFilePdf(${idx}, event)" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-rose-600 dark:text-rose-400 text-xs font-semibold hover:bg-slate-200 dark:hover:bg-slate-700 transition cursor-pointer" title="Download PDF">PDF</button>
             <button type="button" onclick="downloadFileNativeTxt(${idx}, event)" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 text-xs font-semibold hover:bg-slate-200 dark:hover:bg-slate-700 transition cursor-pointer" title="Download Native Script">Native</button>
@@ -2625,32 +2779,81 @@ OUTPUT ONLY THE TRANSLATED DIALOGUE WITHOUT ANY PREAMBLE OR COMMENTARY.`;
       if (window.lucide) lucide.createIcons();
     }
 
+    let currentModalSubIndex = 0;
+    let currentModalAudioUrl = null;
+
+    function getModalTrackSections() {
+      return batchResults.filter(r => (r.artisan_name || '').toLowerCase() === (currentModalArtisan || '').toLowerCase());
+    }
+
+    function ensureTrackSubSections(track) {
+      if (Array.isArray(track.sub_sections) && track.sub_sections.length > 0) {
+        return track.sub_sections;
+      }
+      // Backwards compatibility for legacy saved batches without sub_sections
+      const nativeLines = String(track.native_text || '').split('\n').map(l => l.trim()).filter(Boolean);
+      const engLines = String(track.english_text || '').split('\n').map(l => l.trim()).filter(Boolean);
+      const maxLen = Math.max(nativeLines.length, engLines.length, 1);
+      const turns = [];
+      for (let i = 0; i < maxLen; i++) {
+        const nLine = nativeLines[i] || '';
+        const eLine = engLines[i] || '';
+        const nm = nLine.match(/^([^:]{2,35}):\s*(.*)$/);
+        const em = eLine.match(/^([^:]{2,35}):\s*(.*)$/);
+        const speaker = normalizeSpeakerRole((nm && nm[1]) || (em && em[1]) || 'Artisan');
+        turns.push({
+          speaker,
+          native_text: nm ? nm[2].trim() : nLine,
+          english_text: em ? em[2].trim() : eLine
+        });
+      }
+      track.sub_sections = [{
+        section_idx: 1,
+        start_formatted: '00:00',
+        end_formatted: track.duration_formatted || 'End',
+        audioBlob: null,
+        audioMimeType: 'audio/wav',
+        turns: turns.filter(t => t.native_text || t.english_text),
+        native_text: track.native_text || '',
+        english_text: track.english_text || '',
+        quality_status: 'good',
+        quality_issues: [],
+        attention_reason: ''
+      }];
+      return track.sub_sections;
+    }
+
     function renderModalSectionTabs(sections) {
       const tabsContainer = document.getElementById('modalSectionTabs');
       tabsContainer.innerHTML = '';
 
-      if (sections.length <= 1) {
+      const flatTabs = [];
+      sections.forEach((track, fIdx) => {
+        const subs = ensureTrackSubSections(track);
+        subs.forEach((sub, sIdx) => {
+          flatTabs.push({ track, fIdx, sub, sIdx });
+        });
+      });
+
+      if (flatTabs.length <= 1) {
         tabsContainer.classList.add('hidden');
         return;
       }
 
       tabsContainer.classList.remove('hidden');
-      sections.forEach((sec, idx) => {
+      flatTabs.forEach((item, flatIdx) => {
+        const isCurrent = item.fIdx === currentModalSectionIndex && item.sIdx === currentModalSubIndex;
+        const needsAttn = item.sub.quality_status === 'needs_attention';
         const btn = document.createElement('button');
-        btn.id = `modalSecTab_${idx}`;
-        btn.className = idx === 0 
-          ? 'py-1 px-3 rounded-lg text-xs font-bold bg-indigo-600 text-white shrink-0 cursor-pointer'
-          : 'py-1 px-3 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white shrink-0 cursor-pointer';
-        btn.textContent = `${sec.section_name || `Section ${idx + 1}`} (${sec.duration_formatted})`;
-        btn.onclick = () => {
-          sections.forEach((_, i) => {
-            const b = document.getElementById(`modalSecTab_${i}`);
-            if (b) b.className = i === idx 
-              ? 'py-1 px-3 rounded-lg text-xs font-bold bg-indigo-600 text-white shrink-0 cursor-pointer'
-              : 'py-1 px-3 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white shrink-0 cursor-pointer';
-          });
-          loadModalSection(sections, idx);
-        };
+        btn.id = `modalSecTab_${item.fIdx}_${item.sIdx}`;
+        btn.className = isCurrent
+          ? 'py-1 px-3 rounded-lg text-xs font-bold bg-indigo-600 text-white shrink-0 cursor-pointer flex items-center gap-1'
+          : 'py-1 px-3 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white shrink-0 cursor-pointer flex items-center gap-1';
+        const label = sections.length > 1
+          ? `${item.track.section_name || `File ${item.fIdx + 1}`} • ${item.sub.start_formatted}-${item.sub.end_formatted}`
+          : `Section ${item.sIdx + 1} (${item.sub.start_formatted}-${item.sub.end_formatted})`;
+        btn.textContent = (needsAttn ? '⚠️ ' : '') + label;
+        btn.onclick = () => loadModalSection(sections, item.fIdx, item.sIdx);
         tabsContainer.appendChild(btn);
       });
     }
@@ -2730,19 +2933,260 @@ OUTPUT ONLY THE TRANSLATED DIALOGUE WITHOUT ANY PREAMBLE OR COMMENTARY.`;
         .replace(/"/g, '&quot;');
     }
 
-    function loadModalSection(sections, index) {
+    function loadModalSection(sections, index, subIndex = 0) {
       currentModalSectionIndex = index;
-      const sec = sections[index] || sections[0];
-      if (!sec) return;
+      currentModalSubIndex = subIndex;
+      const track = sections[index] || sections[0];
+      if (!track) return;
+
+      const subs = ensureTrackSubSections(track);
+      const sub = subs[subIndex] || subs[0];
+      if (!sub) return;
+
+      renderModalSectionTabs(sections);
+
+      // Update 5-min audio player
+      const badge = document.getElementById('modalSectionTimeBadge');
+      if (badge) badge.textContent = `${sub.start_formatted} - ${sub.end_formatted}`;
+
+      const player = document.getElementById('modalSectionAudioPlayer');
+      const noAudio = document.getElementById('modalNoAudioNotice');
+      if (currentModalAudioUrl) {
+        URL.revokeObjectURL(currentModalAudioUrl);
+        currentModalAudioUrl = null;
+      }
+      if (sub.audioBlob) {
+        currentModalAudioUrl = URL.createObjectURL(sub.audioBlob);
+        if (player) {
+          player.src = currentModalAudioUrl;
+          player.classList.remove('hidden');
+        }
+        if (noAudio) noAudio.classList.add('hidden');
+      } else {
+        if (player) {
+          player.removeAttribute('src');
+          player.classList.add('hidden');
+        }
+        if (noAudio) noAudio.classList.remove('hidden');
+      }
+
+      // Quality Alert Bar
+      const qAlert = document.getElementById('modalSectionQualityAlert');
+      if (qAlert) {
+        if (sub.quality_status === 'needs_attention') {
+          qAlert.classList.remove('hidden');
+          const issues = (sub.quality_issues || []).join(', ') || 'Needs Manual Checkup';
+          qAlert.innerHTML = `
+            <div><strong>⚠️ AI Attention Flag (${escapeHTML(issues)}):</strong> ${escapeHTML(sub.attention_reason || 'Please listen to this 5-minute audio section and verify wording/speakers.')}</div>
+          `;
+        } else {
+          qAlert.classList.add('hidden');
+        }
+      }
+
+      renderSideBySideTurns(sub);
+
+      // Keep legacy hidden containers synced for copyModalColumn()
+      const nativeContainer = document.getElementById('modalNativeContent');
+      const englishContainer = document.getElementById('modalEnglishContent');
+      if (nativeContainer) nativeContainer.innerText = formatTurnsToText(sub.turns, 'native_text');
+      if (englishContainer) englishContainer.innerText = formatTurnsToText(sub.turns, 'english_text');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function renderSideBySideTurns(sub) {
+      const container = document.getElementById('modalSideBySideTurns');
+      if (!container) return;
+
+      const turns = sub.turns || [];
+      if (turns.length === 0) {
+        container.innerHTML = `<div class="p-6 text-center text-xs text-slate-400 italic">No speech turns in this 5-minute section. Listen to the audio above or click "Retry with More Precision".</div>`;
+        return;
+      }
+
+      container.innerHTML = turns.map((t, idx) => {
+        const spk = normalizeSpeakerRole(t.speaker);
+        const isInterviewer = spk === 'Interviewer';
+        const pillClass = isInterviewer
+          ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900/60 dark:text-indigo-200 border-indigo-200 dark:border-indigo-700'
+          : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200 border-emerald-200 dark:border-emerald-700';
+        return `
+          <div class="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <label class="flex items-center gap-2 cursor-pointer text-xs">
+                <input type="checkbox" class="modal-turn-checkbox w-4 h-4 rounded accent-indigo-600 cursor-pointer" data-turn-idx="${idx}">
+                <span class="font-mono text-[10px] text-slate-400">Turn #${idx + 1}</span>
+              </label>
+              <div class="flex items-center gap-2">
+                <select onchange="changeTurnSpeaker(${idx}, this.value)" class="text-xs font-extrabold px-2.5 py-1 rounded-lg border ${pillClass} focus:outline-none cursor-pointer">
+                  <option value="Interviewer" ${isInterviewer ? 'selected' : ''}>🎙️ Interviewer</option>
+                  <option value="Artisan" ${!isInterviewer ? 'selected' : ''}>🎨 Artisan</option>
+                </select>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <div class="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 mb-1 md:hidden">Native Script</div>
+                <textarea id="editTurnNative_${idx}" rows="3" oninput="syncTurnEdit(${idx})" class="w-full text-xs sm:text-sm p-2.5 rounded-xl border border-emerald-200/70 dark:border-emerald-800/50 bg-emerald-50/30 dark:bg-emerald-950/20 text-slate-800 dark:text-slate-100 leading-relaxed focus:outline-none focus:ring-2 focus:ring-emerald-500">${escapeHTML(t.native_text || '')}</textarea>
+              </div>
+              <div>
+                <div class="text-[10px] font-bold text-indigo-700 dark:text-indigo-400 mb-1 md:hidden">English Translation</div>
+                <textarea id="editTurnEnglish_${idx}" rows="3" oninput="syncTurnEdit(${idx})" class="w-full text-xs sm:text-sm p-2.5 rounded-xl border border-indigo-200/70 dark:border-indigo-800/50 bg-indigo-50/30 dark:bg-indigo-950/20 text-slate-800 dark:text-slate-100 leading-relaxed focus:outline-none focus:ring-2 focus:ring-indigo-500">${escapeHTML(t.english_text || '')}</textarea>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function syncTurnEdit(turnIdx) {
+      const sections = getModalTrackSections();
+      const track = sections[currentModalSectionIndex];
+      if (!track) return;
+      const sub = ensureTrackSubSections(track)[currentModalSubIndex];
+      if (!sub || !sub.turns[turnIdx]) return;
+
+      const nEl = document.getElementById(`editTurnNative_${turnIdx}`);
+      const eEl = document.getElementById(`editTurnEnglish_${turnIdx}`);
+      if (nEl) sub.turns[turnIdx].native_text = nEl.value;
+      if (eEl) sub.turns[turnIdx].english_text = eEl.value;
+    }
+
+    function changeTurnSpeaker(turnIdx, newSpeaker) {
+      const sections = getModalTrackSections();
+      const track = sections[currentModalSectionIndex];
+      if (!track) return;
+      const sub = ensureTrackSubSections(track)[currentModalSubIndex];
+      if (!sub || !sub.turns[turnIdx]) return;
+
+      sub.turns[turnIdx].speaker = normalizeSpeakerRole(newSpeaker);
+      saveCurrentModalEdits(false);
+      renderSideBySideTurns(sub);
+    }
+
+    function toggleSelectAllModalTurns(checked) {
+      document.querySelectorAll('.modal-turn-checkbox').forEach(cb => { cb.checked = checked; });
+    }
+
+    function bulkAssignSelectedSpeaker(role) {
+      const sections = getModalTrackSections();
+      const track = sections[currentModalSectionIndex];
+      if (!track) return;
+      const sub = ensureTrackSubSections(track)[currentModalSubIndex];
+      if (!sub) return;
+
+      const selectedIdxs = [];
+      document.querySelectorAll('.modal-turn-checkbox:checked').forEach(cb => {
+        selectedIdxs.push(parseInt(cb.getAttribute('data-turn-idx'), 10));
+      });
+      if (selectedIdxs.length === 0) {
+        alert("Please check one or more turns first to bulk-assign their speaker.");
+        return;
+      }
+
+      const norm = normalizeSpeakerRole(role);
+      selectedIdxs.forEach(idx => {
+        if (sub.turns[idx]) sub.turns[idx].speaker = norm;
+      });
+      saveCurrentModalEdits(false);
+      renderSideBySideTurns(sub);
+    }
+
+    function saveCurrentModalEdits(showAlert = true) {
+      const sections = getModalTrackSections();
+      const track = sections[currentModalSectionIndex];
+      if (!track) return;
+      const subs = ensureTrackSubSections(track);
+      const sub = subs[currentModalSubIndex];
+      if (!sub) return;
+
+      sub.turns.forEach((t, idx) => {
+        const nEl = document.getElementById(`editTurnNative_${idx}`);
+        const eEl = document.getElementById(`editTurnEnglish_${idx}`);
+        if (nEl) t.native_text = nEl.value.trim();
+        if (eEl) t.english_text = eEl.value.trim();
+      });
+
+      sub.native_text = formatTurnsToText(sub.turns, 'native_text');
+      sub.english_text = formatTurnsToText(sub.turns, 'english_text');
+
+      track.native_text = subs.map(s => formatTurnsToText(s.turns, 'native_text')).filter(Boolean).join('\n\n');
+      track.english_text = subs.map(s => formatTurnsToText(s.turns, 'english_text')).filter(Boolean).join('\n\n');
 
       const nativeContainer = document.getElementById('modalNativeContent');
       const englishContainer = document.getElementById('modalEnglishContent');
+      if (nativeContainer) nativeContainer.innerText = sub.native_text;
+      if (englishContainer) englishContainer.innerText = sub.english_text;
 
-      nativeContainer.innerHTML = formatDialogueToHTML(sec.native_text, currentModalArtisan);
-      englishContainer.innerHTML = formatDialogueToHTML(sec.english_text, currentModalArtisan);
+      if (batchData) saveBatchToStorage(batchData);
+      if (showAlert) alert("✅ Edits saved! All exports (DOCX, PDF, MD, TXT, ZIP) now reflect your updates.");
+    }
+
+    async function retranslateCurrentSectionFromText() {
+      const sections = getModalTrackSections();
+      const track = sections[currentModalSectionIndex];
+      if (!track) return;
+      const sub = ensureTrackSubSections(track)[currentModalSubIndex];
+      if (!sub || !sub.turns || sub.turns.length === 0) return;
+
+      saveCurrentModalEdits(false);
+      const btn = document.getElementById('btnRetranslateSection');
+      if (btn) { btn.disabled = true; btn.classList.add('opacity-50'); }
+      try {
+        const activeKey = (GEMINI_KEY || localStorage.getItem('omniscribe_gemini_key') || DEFAULT_GEMINI_KEY || '').trim();
+        sub.turns = await translateTurnsFromTranscriptOnly(sub.turns, activeKey, track.language_detected || '');
+        saveCurrentModalEdits(false);
+        renderSideBySideTurns(sub);
+      } catch (e) {
+        alert("Re-translation error: " + e.message);
+      } finally {
+        if (btn) { btn.disabled = false; btn.classList.remove('opacity-50'); }
+      }
+    }
+
+    async function retryCurrentSectionWithPrecision() {
+      const sections = getModalTrackSections();
+      const track = sections[currentModalSectionIndex];
+      if (!track) return;
+      const sub = ensureTrackSubSections(track)[currentModalSubIndex];
+      if (!sub) return;
+      if (!sub.audioBlob) {
+        alert("Raw 5-minute audio buffer is only available during the live session (saved backups from older sessions store text only).");
+        return;
+      }
+
+      const btn = document.getElementById('btnRetryPrecision');
+      if (btn) { btn.disabled = true; btn.classList.add('opacity-50'); }
+      try {
+        const activeKey = (GEMINI_KEY || localStorage.getItem('omniscribe_gemini_key') || DEFAULT_GEMINI_KEY || '').trim();
+        const b64 = await blobToBase64(sub.audioBlob);
+        const filePart = { inline_data: { mime_type: sub.audioMimeType || 'audio/wav', data: b64 } };
+        const segInfo = `5-min section (${sub.start_formatted}-${sub.end_formatted})`;
+        const prompt = buildAudioTranscriptionPrompt(track.artisan_name, track.section_name, true, segInfo, true);
+        const res = await callGeminiContent(activeKey, prompt, filePart, true, true);
+        let newTurns = normalizeParsedTurns(res);
+        if (newTurns.length === 0) {
+          alert("High-precision retry still detected no intelligible speech in this 5-minute clip.");
+          return;
+        }
+        newTurns = await translateTurnsFromTranscriptOnly(newTurns, activeKey, res.detected_language || track.language_detected || '');
+        sub.turns = newTurns;
+        sub.quality_status = res.quality_status === 'needs_attention' ? 'needs_attention' : 'good';
+        sub.quality_issues = Array.isArray(res.quality_issues) ? res.quality_issues : [];
+        sub.attention_reason = res.attention_reason || '';
+        saveCurrentModalEdits(false);
+        renderQualityAttentionBanner();
+        loadModalSection(sections, currentModalSectionIndex, currentModalSubIndex);
+      } catch (e) {
+        alert("Retry with precision failed: " + e.message);
+      } finally {
+        if (btn) { btn.disabled = false; btn.classList.remove('opacity-50'); }
+      }
     }
 
     function closeDialogueModal() {
+      const player = document.getElementById('modalSectionAudioPlayer');
+      if (player) player.pause();
       document.getElementById('dialogueModal').classList.add('hidden');
     }
 
@@ -2849,16 +3293,23 @@ OUTPUT ONLY THE TRANSLATED DIALOGUE WITHOUT ANY PREAMBLE OR COMMENTARY.`;
       try {
         const ident = getCurrentUserIdentity();
         const batches = getSavedBatches();
+        const sanitizedData = {
+          ...data,
+          results: (data.results || []).map(r => ({
+            ...r,
+            sub_sections: (r.sub_sections || []).map(s => ({ ...s, audioBlob: null }))
+          }))
+        };
         const item = {
-          id: data.job_id || ('batch_' + Date.now()),
-          batch_title: data.batch_title || 'Audio Transcription Batch',
+          id: sanitizedData.job_id || ('batch_' + Date.now()),
+          batch_title: sanitizedData.batch_title || 'Audio Transcription Batch',
           created_at: new Date().toISOString(),
           created_by_email: ident.email,
           created_by_name: ident.name,
           is_owner_batch: ident.isOwner,
-          total_files: (data.results || []).length,
-          artisans_count: Object.keys(data.artisans || {}).length,
-          batchData: data
+          total_files: (sanitizedData.results || []).length,
+          artisans_count: Object.keys(sanitizedData.artisans || {}).length,
+          batchData: sanitizedData
         };
 
         const existingIdx = batches.findIndex(b => b.id === item.id);
@@ -2870,7 +3321,7 @@ OUTPUT ONLY THE TRANSLATED DIALOGUE WITHOUT ANY PREAMBLE OR COMMENTARY.`;
 
         if (batches.length > 60) batches.length = 60;
         localStorage.setItem(STORAGE_KEY_SAVED_BATCHES, JSON.stringify(batches));
-        localStorage.setItem('omniscribe_active_batch', JSON.stringify(data));
+        localStorage.setItem('omniscribe_active_batch', JSON.stringify(sanitizedData));
         updateBatchesCountBadge();
       } catch (e) {
         console.warn('Storage save failed:', e);
