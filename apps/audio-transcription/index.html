@@ -1774,7 +1774,7 @@
       };
     }
 
-    async function callGeminiTextTranslation(prompt, activeKey) {
+    async function callGeminiTextTranslation(prompt, activeKey, jsonMode = false) {
       let keys = getAllConfiguredGeminiKeys();
       if (activeKey && isValidGeminiKey(activeKey) && !keys.includes(activeKey)) {
         keys.unshift(activeKey);
@@ -1808,6 +1808,7 @@
                 generationConfig: {
                   temperature: 0.1,
                   maxOutputTokens: 8192,
+                  ...(jsonMode ? { response_mime_type: 'application/json' } : {}),
                   ...(m === 'gemini-3-flash-preview' ? { thinkingConfig: { thinkingLevel: 'minimal' } } : {})
                 }
               })
@@ -1856,7 +1857,7 @@ NATIVE SCRIPT RULES:
 - Telugu -> Telugu script (తెలుగు)
 - Gujarati -> Gujarati script (ગુજરાતી)
 - English -> Standard English spelling
-- NEVER output broken phonetic gibberish or timestamps inside text.
+- NEVER output broken phonetic gibberish, random symbols/signs, repeated character loops, or timestamps inside text.
 
 AI QUALITY & ATTENTION AUDIT (MANDATORY):
 Evaluate audio clarity in this section honestly:
@@ -1889,25 +1890,35 @@ OUTPUT STRICTLY VALID JSON:
       return 'Artisan';
     }
 
+    function sanitizeTranscriptString(str) {
+      if (!str) return '';
+      return String(str)
+        .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFD]/g, '')
+        .replace(/([^\w\s\u0900-\u0D7F.,?!'"()\-\/:])\1{3,}/g, '')
+        .replace(/(.)\1{8,}/g, '$1$1$1')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
     function normalizeParsedTurns(parsed) {
       if (!parsed) return [];
       if (Array.isArray(parsed.turns) && parsed.turns.length > 0) {
         return parsed.turns
           .map(t => ({
             speaker: normalizeSpeakerRole(t.speaker),
-            native_text: String(t.native_text || t.text || '').trim(),
-            english_text: String(t.english_text || '').trim()
+            native_text: sanitizeTranscriptString(t.native_text || t.text || ''),
+            english_text: sanitizeTranscriptString(t.english_text || '')
           }))
           .filter(t => t.native_text.length > 0);
       }
-      const raw = String(parsed.native_transcript || '').trim();
+      const raw = sanitizeTranscriptString(parsed.native_transcript || '');
       if (!raw || raw.startsWith('[No audible')) return [];
       const lines = raw.split('\n').map(l => l.trim()).filter(Boolean);
       const out = [];
       for (const line of lines) {
         const m = line.match(/^([^:]{2,35}):\s*(.+)$/);
         if (m) {
-          out.push({ speaker: normalizeSpeakerRole(m[1]), native_text: m[2].trim(), english_text: '' });
+          out.push({ speaker: normalizeSpeakerRole(m[1]), native_text: sanitizeTranscriptString(m[2]), english_text: '' });
         } else {
           out.push({ speaker: 'Artisan', native_text: line, english_text: '' });
         }
@@ -1924,42 +1935,49 @@ OUTPUT STRICTLY VALID JSON:
 
       const payload = turns.map((t, idx) => ({ idx, speaker: t.speaker, native_text: t.native_text }));
       const trPrompt = `You are an elite verbatim translator.
-Translate ONLY from the provided transcribed text below (turn by turn, 1-to-1).
+Translate ONLY from the provided transcribed text below (turn by turn, 1-to-1) into English.
 RULES:
 1. Translate each turn accurately into natural, faithful English without skipping, adding, or summarizing any word.
 2. Preserve the exact "idx" and "speaker" ("Interviewer" or "Artisan") for every single turn.
-3. If a turn is already in English, keep it in English.
-4. Output STRICTLY a valid JSON array: [{"idx":0,"speaker":"Interviewer","english_text":"..."}]
+3. Output STRICTLY a valid JSON array: [{"idx":0,"speaker":"Interviewer","english_text":"..."}]
 
 TRANSCRIBED TURNS (${detectedLang || 'Original Language'}):
 ${JSON.stringify(payload)}`;
 
-      const rawResp = await callGeminiTextTranslation(trPrompt, activeKey);
+      const rawResp = await callGeminiTextTranslation(trPrompt, activeKey, true);
       const parsedArr = extractJsonFromResponse(rawResp);
-      if (Array.isArray(parsedArr)) {
+      const arr = Array.isArray(parsedArr) ? parsedArr : (parsedArr && Array.isArray(parsedArr.turns) ? parsedArr.turns : null);
+      if (arr && arr.length > 0) {
         const byIdx = new Map();
-        parsedArr.forEach(item => {
-          if (item && typeof item.idx === 'number' && item.english_text) {
-            byIdx.set(item.idx, String(item.english_text).trim());
+        arr.forEach((item, pos) => {
+          if (item && (item.english_text || item.text)) {
+            const keyIdx = typeof item.idx === 'number' ? item.idx : pos;
+            byIdx.set(keyIdx, sanitizeTranscriptString(item.english_text || item.text));
           }
         });
-        return turns.map((t, idx) => ({
-          ...t,
-          english_text: byIdx.get(idx) || t.english_text || t.native_text
-        }));
+        if (byIdx.size > 0) {
+          return turns.map((t, idx) => ({
+            ...t,
+            english_text: byIdx.get(idx) || t.english_text || t.native_text
+          }));
+        }
       }
 
       // Fallback plain-text translation preserving speaker labels
-      const fallbackText = turns.map(t => `${t.speaker}: ${t.native_text}`).join('\n\n');
-      const fbPrompt = `Translate each line into natural verbatim English, keeping the exact "Interviewer:" or "Artisan:" prefix on every line:\n\n${fallbackText}`;
-      const fbResp = await callGeminiTextTranslation(fbPrompt, activeKey);
+      const fallbackText = turns.map((t, idx) => `[${idx}] ${t.speaker}: ${t.native_text}`).join('\n');
+      const fbPrompt = `Translate every numbered line below into natural English, keeping the exact "[number] Speaker:" prefix on every line:\n\n${fallbackText}`;
+      const fbResp = await callGeminiTextTranslation(fbPrompt, activeKey, false);
       if (fbResp) {
-        const fbLines = fbResp.split('\n').map(l => l.trim()).filter(Boolean);
-        return turns.map((t, idx) => {
-          const line = fbLines[idx] || '';
-          const m = line.match(/^(?:Interviewer|Artisan)[^:]*:\s*(.*)$/i);
-          return { ...t, english_text: (m ? m[1] : line) || t.native_text };
+        const fbMap = new Map();
+        fbResp.split('\n').map(l => l.trim()).filter(Boolean).forEach((line, pos) => {
+          const m = line.match(/^\[?(\d+)\]?\s*(?:Interviewer|Artisan)?[^:]*:\s*(.*)$/i);
+          if (m) fbMap.set(parseInt(m[1], 10), sanitizeTranscriptString(m[2]));
+          else fbMap.set(pos, sanitizeTranscriptString(line.replace(/^(?:Interviewer|Artisan)[^:]*:\s*/i, '')));
         });
+        return turns.map((t, idx) => ({
+          ...t,
+          english_text: fbMap.get(idx) || t.native_text
+        }));
       }
       return turns.map(t => ({ ...t, english_text: t.native_text }));
     }
@@ -2016,6 +2034,19 @@ ${JSON.stringify(payload)}`;
           const endSec = Math.floor(endSample / 16000);
           const wavBuffer = encodeWAV(samples.subarray(startSample, endSample), 16000);
           const wavBlob = new Blob([wavBuffer], { type: 'audio/wav' });
+          // Internal 2.5-min (150s) API sub-slices for maximum Indic/English verbatim accuracy & zero truncation
+          const subApiBlobs = [];
+          const SUB_CHUNK_SAMPLES = 16000 * 150;
+          if ((endSample - startSample) > 16000 * 165) {
+            for (let s = startSample; s < endSample; s += SUB_CHUNK_SAMPLES) {
+              const sEnd = Math.min(s + SUB_CHUNK_SAMPLES + 16000 * 2, endSample);
+              const subWav = encodeWAV(samples.subarray(s, sEnd), 16000);
+              subApiBlobs.push(new Blob([subWav], { type: 'audio/wav' }));
+              if (sEnd >= endSample) break;
+            }
+          } else {
+            subApiBlobs.push(wavBlob);
+          }
           subSections.push({
             section_idx: k + 1,
             start_seconds: startSec,
@@ -2023,6 +2054,7 @@ ${JSON.stringify(payload)}`;
             start_formatted: fmtTime(startSec),
             end_formatted: fmtTime(endSec),
             audioBlob: wavBlob,
+            subApiBlobs: subApiBlobs,
             audioMimeType: 'audio/wav',
             turns: [],
             native_text: '',
@@ -2087,28 +2119,44 @@ ${JSON.stringify(payload)}`;
             onProgress(`Stage 1 (Transcribe): Section ${sec.section_idx}/${subSections.length} (${sec.start_formatted}-${sec.end_formatted})...`, (completedTranscribe / subSections.length) * 0.65);
           }
 
-          const b64 = await blobToBase64(sec.audioBlob);
-          const filePart = { inline_data: { mime_type: sec.audioMimeType, data: b64 } };
-          const segInfo = subSections.length > 1 ? `5-min section ${sec.section_idx} of ${subSections.length} (${sec.start_formatted}-${sec.end_formatted})` : '';
-          const prompt = buildAudioTranscriptionPrompt(artisanHint, sectionHint, subSections.length > 1, segInfo, false);
+          const apiBlobs = (sec.subApiBlobs && sec.subApiBlobs.length > 0) ? sec.subApiBlobs : [sec.audioBlob];
+          const combinedSecTurns = [];
+          const secIssues = [];
+          const secReasons = [];
+          let secNeedsAttn = false;
 
-          const res = await callGeminiContent(activeKey, prompt, filePart, subSections.length > 1, false);
-          if (res) {
-            if (res.detected_language) detectedLanguage = res.detected_language;
-            if (res.is_multi_speaker) isMultiSpeaker = true;
-            if (res.artisan_name && !/^(artisan|unknown|speaker)$/i.test(res.artisan_name.trim())) {
-              aiDetectedArtisan = aiDetectedArtisan || res.artisan_name.trim();
-            }
-            if (res.interviewer_name && !/^(interviewer|unknown|speaker)$/i.test(res.interviewer_name.trim())) {
-              aiDetectedInterviewer = aiDetectedInterviewer || res.interviewer_name.trim();
-            }
+          for (let bIdx = 0; bIdx < apiBlobs.length; bIdx++) {
+            const b64 = await blobToBase64(apiBlobs[bIdx]);
+            const filePart = { inline_data: { mime_type: sec.audioMimeType, data: b64 } };
+            const segInfo = subSections.length > 1
+              ? `5-min section ${sec.section_idx} of ${subSections.length} (part ${bIdx + 1}/${apiBlobs.length}, ${sec.start_formatted}-${sec.end_formatted})`
+              : (apiBlobs.length > 1 ? `part ${bIdx + 1}/${apiBlobs.length} of ${sec.start_formatted}-${sec.end_formatted}` : '');
+            const prompt = buildAudioTranscriptionPrompt(artisanHint, sectionHint, subSections.length > 1 || apiBlobs.length > 1, segInfo, false);
 
-            sec.turns = normalizeParsedTurns(res);
-            sec.quality_status = (res.quality_status === 'needs_attention' || sec.turns.length === 0) ? 'needs_attention' : 'good';
-            sec.quality_issues = Array.isArray(res.quality_issues) ? res.quality_issues : [];
-            sec.attention_reason = res.attention_reason || (sec.turns.length === 0 ? 'No clear speech captured in this 5-minute section; please listen and verify.' : '');
-            sec.native_text = formatTurnsToText(sec.turns, 'native_text');
+            const res = await callGeminiContent(activeKey, prompt, filePart, subSections.length > 1 || apiBlobs.length > 1, false);
+            if (res) {
+              if (res.detected_language) detectedLanguage = res.detected_language;
+              if (res.is_multi_speaker) isMultiSpeaker = true;
+              if (res.artisan_name && !/^(artisan|unknown|speaker)$/i.test(res.artisan_name.trim())) {
+                aiDetectedArtisan = aiDetectedArtisan || res.artisan_name.trim();
+              }
+              if (res.interviewer_name && !/^(interviewer|unknown|speaker)$/i.test(res.interviewer_name.trim())) {
+                aiDetectedInterviewer = aiDetectedInterviewer || res.interviewer_name.trim();
+              }
+              const partTurns = normalizeParsedTurns(res);
+              combinedSecTurns.push(...partTurns);
+              if (res.quality_status === 'needs_attention') secNeedsAttn = true;
+              if (Array.isArray(res.quality_issues)) secIssues.push(...res.quality_issues);
+              if (res.attention_reason) secReasons.push(res.attention_reason);
+            }
           }
+
+          sec.turns = combinedSecTurns;
+          sec.quality_status = (secNeedsAttn || sec.turns.length === 0) ? 'needs_attention' : 'good';
+          sec.quality_issues = [...new Set(secIssues)];
+          sec.attention_reason = secReasons.join(' ') || (sec.turns.length === 0 ? 'No clear speech captured in this 5-minute section; please listen and verify.' : '');
+          sec.native_text = formatTurnsToText(sec.turns, 'native_text');
+          sec.subApiBlobs = null; // Free internal sub-blobs
           completedTranscribe++;
           if (onProgress) {
             onProgress(`Stage 1 (Transcribed): Section ${completedTranscribe}/${subSections.length} done`, 0.08 + (completedTranscribe / subSections.length) * 0.57);
@@ -3575,7 +3623,7 @@ ${JSON.stringify(payload)}`;
           ...data,
           results: (data.results || []).map(r => ({
             ...r,
-            sub_sections: (r.sub_sections || []).map(s => ({ ...s, audioBlob: null }))
+            sub_sections: (r.sub_sections || []).map(s => ({ ...s, audioBlob: null, subApiBlobs: null }))
           }))
         };
         const item = {
