@@ -2176,7 +2176,8 @@ ${JSON.stringify(payload)}`;
       let completedTranscribe = 0;
 
       const keysCount = Math.max(1, getAllConfiguredGeminiKeys().length);
-      const maxWorkers = Math.min(keysCount, subSections.length);
+      const groqActive = Boolean(getActiveGroqKey());
+      const maxWorkers = Math.min(groqActive ? 3 : keysCount, subSections.length);
       let nextSecIdx = 0;
 
       async function transcribeSectionWorker() {
@@ -2184,7 +2185,7 @@ ${JSON.stringify(payload)}`;
           const sIdx = nextSecIdx++;
           const sec = subSections[sIdx];
           if (onProgress) {
-            onProgress(`Stage 1 (Transcribe): Section ${sec.section_idx}/${subSections.length} (${sec.start_formatted}-${sec.end_formatted})...`, (completedTranscribe / subSections.length) * 0.65);
+            onProgress(`Stage 1 (Transcribe): Section ${sec.section_idx}/${subSections.length} (${sec.start_formatted}-${sec.end_formatted})...`, Math.max(0.05, (completedTranscribe / subSections.length) * 0.65));
           }
 
           const apiBlobs = (sec.subApiBlobs && sec.subApiBlobs.length > 0) ? sec.subApiBlobs : [sec.audioBlob];
@@ -2196,18 +2197,16 @@ ${JSON.stringify(payload)}`;
           const groqKey = getActiveGroqKey();
           for (let bIdx = 0; bIdx < apiBlobs.length; bIdx++) {
             const chunkBlob = apiBlobs[bIdx];
-            const b64 = await blobToBase64(chunkBlob);
+            const [b64, wRes] = await Promise.all([
+              blobToBase64(chunkBlob),
+              groqKey ? callGroqWhisperTurbo(chunkBlob, groqKey, `part_${bIdx + 1}.wav`) : Promise.resolve(null)
+            ]);
             const filePart = { inline_data: { mime_type: sec.audioMimeType, data: b64 } };
             const segInfo = subSections.length > 1
               ? `5-min section ${sec.section_idx} of ${subSections.length} (part ${bIdx + 1}/${apiBlobs.length}, ${sec.start_formatted}-${sec.end_formatted})`
               : (apiBlobs.length > 1 ? `part ${bIdx + 1}/${apiBlobs.length} of ${sec.start_formatted}-${sec.end_formatted}` : '');
 
-            let whisperRef = '';
-            if (groqKey) {
-              const wRes = await callGroqWhisperTurbo(chunkBlob, groqKey, `part_${bIdx + 1}.wav`);
-              if (wRes && wRes.text) whisperRef = wRes.text;
-            }
-
+            const whisperRef = (wRes && wRes.text) ? wRes.text : '';
             const prompt = buildAudioTranscriptionPrompt(artisanHint, sectionHint, subSections.length > 1 || apiBlobs.length > 1, segInfo, false, whisperRef);
 
             const res = await callGeminiContent(activeKey, prompt, filePart, subSections.length > 1 || apiBlobs.length > 1, false);
@@ -2349,11 +2348,17 @@ ${JSON.stringify(payload)}`;
       const progressPercent = document.getElementById('progressPercent');
       const progressBarFill = document.getElementById('progressBarFill');
 
-      const updateOverallProgress = () => {
-        const exactPercent = Math.min(100, Math.round((completedFiles / totalFiles) * 100));
-        progressTitle.textContent = `Transcribing Batch (${completedFiles} of ${totalFiles} completed)`;
-        progressPercent.textContent = `${exactPercent}%`;
-        progressBarFill.style.width = `${exactPercent}%`;
+      let maxLivePct = 0;
+      const fileProgressMap = new Array(totalFiles).fill(0);
+
+      const updateOverallProgress = (activeMsg = null) => {
+        const totalFrac = fileProgressMap.reduce((a, b) => a + b, 0) / Math.max(1, totalFiles);
+        const rawPct = Math.min(100, Math.round(totalFrac * 100));
+        maxLivePct = Math.max(maxLivePct, rawPct);
+        progressTitle.textContent = `Transcribing (${completedFiles} of ${totalFiles} files finished • ${maxLivePct}%)`;
+        progressPercent.textContent = `${maxLivePct}%`;
+        progressBarFill.style.width = `${maxLivePct}%`;
+        if (activeMsg && progressSubtitle) progressSubtitle.textContent = activeMsg;
       };
 
       try {
@@ -2366,9 +2371,7 @@ ${JSON.stringify(payload)}`;
             const f = item.file;
             const filename = item.name;
 
-            if (progressSubtitle) {
-              progressSubtitle.textContent = `[Worker ${workerId + 1}] Analyzing ${filename}...`;
-            }
+            updateOverallProgress(`[Worker ${workerId + 1}] Analyzing ${filename}...`);
 
             const parsedInfo = extractArtisanAndSectionClient(filename);
             const artisanHint = parsedInfo.artisan || '';
@@ -2377,38 +2380,20 @@ ${JSON.stringify(payload)}`;
             const stem = filename.replace(/\.[^/.]+$/, '').trim();
             const isGeneric = /^(recording|voice|audio|live)[-_ ]*\d*$/i.test(stem);
 
-            // Bulletproof 3-Attempt Retry Loop per File
+            // Single-pass per file (callGeminiContent already handles 3-key rotation & model fallbacks internally, so no full-file 0->100% looping!)
             let parsed = null;
             let fileError = null;
 
-            for (let attempt = 1; attempt <= 3; attempt++) {
-              try {
-                if (attempt > 1) {
-                  geminiKeyRotationIndex++;
-                  await new Promise(r => setTimeout(r, 1000));
+            try {
+              parsed = await transcribeSingleAudioItem(f, filename, artisanHint, sectionHint, selectedEngine, (msg, fileFrac) => {
+                if (typeof fileFrac === 'number' && !isNaN(fileFrac)) {
+                  fileProgressMap[i] = Math.max(fileProgressMap[i], Math.min(0.99, fileFrac));
                 }
-
-                parsed = await transcribeSingleAudioItem(f, filename, artisanHint, sectionHint, selectedEngine, (msg, fileFrac) => {
-                  if (progressSubtitle) progressSubtitle.textContent = `[Worker ${workerId + 1}] ${filename}: ${msg}`;
-                  if (typeof fileFrac === 'number' && !isNaN(fileFrac)) {
-                    const livePct = Math.min(99, Math.max(3, Math.round(((completedFiles + fileFrac) / totalFiles) * 100)));
-                    if (progressTitle) progressTitle.textContent = `Transcribing (${completedFiles} of ${totalFiles} files finished • ${livePct}%)`;
-                    if (progressPercent) progressPercent.textContent = `${livePct}%`;
-                    if (progressBarFill) progressBarFill.style.width = `${livePct}%`;
-                  }
-                });
-
-                if (parsed && (parsed.native_transcript || parsed.english_transcript)) {
-                  fileError = null;
-                  break; // File succeeded!
-                }
-              } catch (err) {
-                fileError = err;
-                console.warn(`Attempt ${attempt} on ${filename} failed:`, err.message);
-                if (attempt < 3) {
-                  await new Promise(r => setTimeout(r, 1500));
-                }
-              }
+                updateOverallProgress(`[Worker ${workerId + 1}] ${filename}: ${msg}`);
+              });
+            } catch (err) {
+              fileError = err;
+              console.warn(`File ${filename} failed:`, err.message);
             }
 
             if (parsed && (parsed.native_transcript || parsed.english_transcript)) {
@@ -2465,6 +2450,7 @@ ${JSON.stringify(payload)}`;
               };
             }
 
+            fileProgressMap[i] = 1;
             completedFiles++;
             updateOverallProgress();
             await new Promise(r => setTimeout(r, 200));
