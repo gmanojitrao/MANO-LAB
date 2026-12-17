@@ -1177,6 +1177,42 @@
       }
     }
 
+    // Windowed RMS speech detector + gentle AGC boost for quiet/distant speakers
+    function prepareChunkAudioForASR(samples, sampleRate = 16000) {
+      if (!samples || samples.length === 0) return { hasSpeech: false, samples };
+      const frameLen = Math.floor(sampleRate * 0.25); // 250ms frames
+      let speechFrames = 0;
+      let totalFrames = 0;
+      let maxRms = 0;
+      const frameRms = [];
+      for (let i = 0; i < samples.length; i += frameLen) {
+        const end = Math.min(i + frameLen, samples.length);
+        let sumSq = 0;
+        for (let j = i; j < end; j++) sumSq += samples[j] * samples[j];
+        const rms = Math.sqrt(sumSq / Math.max(1, end - i));
+        frameRms.push(rms);
+        if (rms > maxRms) maxRms = rms;
+        if (rms > 0.0025) speechFrames++;
+        totalFrames++;
+      }
+      if (maxRms < 0.0012 || speechFrames === 0) {
+        return { hasSpeech: false, samples };
+      }
+      const out = new Float32Array(samples.length);
+      const targetRms = 0.14;
+      for (let f = 0; f < totalFrames; f++) {
+        const start = f * frameLen;
+        const end = Math.min(start + frameLen, samples.length);
+        const r = frameRms[f];
+        const gain = r > 0.0018 ? Math.min(10.0, Math.max(1.0, targetRms / r)) : 0.4;
+        for (let j = start; j < end; j++) {
+          const v = samples[j] * gain;
+          out[j] = v > 0.95 ? 0.95 : (v < -0.95 ? -0.95 : v);
+        }
+      }
+      return { hasSpeech: true, samples: out };
+    }
+
     function blobToBase64(blob) {
       return new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -1591,8 +1627,8 @@
         };
       }
 
-      // If text contains spoken words but no JSON, return text
-      if (raw && raw.length > 5 && !raw.startsWith('{')) {
+      // If text contains spoken words but NOT raw JSON, return text
+      if (raw && raw.length > 5 && !raw.trim().startsWith('{') && !/"detected_language"|"is_multi_speaker"|"turns"\s*:/.test(raw)) {
         return {
           detected_language: 'Detected Audio',
           is_multi_speaker: /Interviewer/i.test(raw),
@@ -1997,10 +2033,15 @@ ${sampleTurns}`;
           }
           const data = await resp.json();
           const rawSegments = Array.isArray(data.segments) ? data.segments : [];
-          // Filter out obvious silence hallucinations (high no_speech_prob + very low logprob)
-          const validSegs = rawSegments.filter(s => !(Number(s.no_speech_prob) > 0.85 && Number(s.avg_logprob) < -1.0));
+          // Filter out Whisper silence/loop hallucinations (high no_speech_prob OR high compression_ratio)
+          const validSegs = rawSegments.filter(s => {
+            if (Number(s.compression_ratio) > 2.4) return false;
+            if (Number(s.no_speech_prob) > 0.78 && Number(s.avg_logprob) < -0.95) return false;
+            return true;
+          });
           const segText = validSegs.length > 0 ? validSegs.map(s => (s.text || '').trim()).filter(Boolean).join(' ') : '';
-          const finalText = sanitizeTranscriptString(segText || (validSegs.length === 0 && rawSegments.length > 0 ? '' : (data.text || '')));
+          let finalText = sanitizeTranscriptString(segText || (validSegs.length === 0 && rawSegments.length > 0 ? '' : (data.text || '')));
+          finalText = stripForeignHallucinations(finalText, effectiveLang === 'ur');
           return {
             text: finalText,
             language: data.language || (langCode ? (LANG_CODE_TO_NAME[langCode] || langCode) : ''),
@@ -2051,14 +2092,14 @@ ${highPrecision ? 'HIGH-PRECISION RE-TRANSCRIPTION MODE: Listen with maximum aco
 
 STAGE 1 OBJECTIVE — TRANSCRIBE ONLY IN THE ACTUAL SPOKEN LANGUAGE:
 Focus 100% on accurate, complete verbatim transcription in the ORIGINAL SPOKEN LANGUAGE first.
-CRITICAL: NEVER translate Hindi/Indic speech into English in "native_text"! If they speak Hindi, write Devanagari (देवनागरी). If they speak Bengali, write Bengali (বাংলা). Only write English if they are actually speaking English.
-NEVER skip, condense, or summarize a single word. Capture every question, answer, and short affirmation ("हाँ", "जी", "ठीक है", "Yes", "No").
+CRITICAL: NEVER translate Hindi/regional speech into English in "native_text"! If the speaker mixes Hindi and English (Hinglish, e.g. "उसी according उसकी cutting होती है"), write the Hindi words in Devanagari and ONLY the actual spoken English words in English. NEVER rewrite a Hindi/regional sentence in English!
+NEVER invent, extrapolate, or add extra words that were NOT actually spoken in the audio. If a word is unclear, transcribe only what is actually heard.
 
 STRICT SPEAKER ATTRIBUTION (MANDATORY FOR EVERY TURN):
-- EVERY turn MUST have "speaker" explicitly set to either "Interviewer" or "Artisan" (never omit speaker, never leave untagged text!).
-- "Interviewer": The researcher/documenter asking questions, guiding, or prompting.
-- "Artisan": The craftsperson/respondent (${artisanLabel}) answering, explaining their craft, or speaking in a solo monologue.
-- If only one person speaks in this clip, attribute their turns consistently to "Artisan" (or "Interviewer" if clearly the interviewer speaking).
+- EVERY turn MUST have "speaker" explicitly set to either "Interviewer" or "Artisan" (never omit speaker, never swap their roles!).
+- "Interviewer": asks questions ("what", "why", "how", "tell me", "कैसे", "क्या", "बताइए"), guides, or prompts.
+- "Artisan": the craftsperson (${artisanLabel}) answering questions, explaining their craft, materials, tools, or speaking in a solo monologue.
+- NEVER attribute an Interviewer question to "Artisan", and NEVER attribute an Artisan's craft explanation to "Interviewer".
 
 NATIVE SCRIPT RULES:
 - Hindi / Marathi / Bihari / Bhojpuri / Maithili / Awadhi / Rajasthani -> Devanagari script (देवनागरी / मराठी)
@@ -2106,6 +2147,17 @@ OUTPUT STRICTLY VALID JSON:
       return 'Artisan';
     }
 
+    function stripForeignHallucinations(str, allowUrduArabic = false) {
+      if (!str) return '';
+      let out = String(str);
+      if (!allowUrduArabic) {
+        out = out.replace(/[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]+/g, ' ');
+      }
+      out = out.replace(/[\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF\u0400-\u04FF\u0E00-\u0E7F]+/g, ' ');
+      out = out.replace(/(\b.{6,40}?\b)(?:\s*\1){2,}/gi, '$1');
+      return out.replace(/\s+/g, ' ').trim();
+    }
+
     function sanitizeTranscriptString(str) {
       if (!str) return '';
       return String(str)
@@ -2118,17 +2170,21 @@ OUTPUT STRICTLY VALID JSON:
 
     function normalizeParsedTurns(parsed) {
       if (!parsed) return [];
+      const allowArabic = /urdu/i.test(String(parsed.detected_language || ''));
       if (Array.isArray(parsed.turns) && parsed.turns.length > 0) {
         return parsed.turns
           .map(t => ({
             speaker: normalizeSpeakerRole(t.speaker),
-            native_text: sanitizeTranscriptString(t.native_text || t.text || ''),
+            native_text: stripForeignHallucinations(sanitizeTranscriptString(t.native_text || t.text || ''), allowArabic),
             english_text: sanitizeTranscriptString(t.english_text || '')
           }))
-          .filter(t => t.native_text.length > 0);
+          .filter(t => t.native_text.length > 0 && !/"detected_language"|"is_multi_speaker"|"turns"\s*:/.test(t.native_text));
       }
       const raw = sanitizeTranscriptString(parsed.native_transcript || '');
       if (!raw || raw.startsWith('[No audible')) return [];
+      if (/^\s*[\{\[]/.test(raw) || /"detected_language"|"is_multi_speaker"|"turns"\s*:|"native_text"\s*:/.test(raw)) {
+        return [];
+      }
       const lines = raw.split('\n').map(l => l.trim()).filter(Boolean);
       const out = [];
       for (const line of lines) {
@@ -2252,18 +2308,17 @@ ${JSON.stringify(payload)}`;
           const endSec = Math.floor(endSample / 16000);
           const wavBuffer = encodeWAV(samples.subarray(startSample, endSample), 16000);
           const wavBlob = new Blob([wavBuffer], { type: 'audio/wav' });
-          // Internal 2.5-min (150s) API sub-slices for maximum Indic/English verbatim accuracy & zero truncation
+          // Internal 45-sec API sub-slices with RMS voice boost & silence skip to prevent drift, hallucinations, and JSON truncation
           const subApiBlobs = [];
-          const SUB_CHUNK_SAMPLES = 16000 * 150;
-          if ((endSample - startSample) > 16000 * 165) {
-            for (let s = startSample; s < endSample; s += SUB_CHUNK_SAMPLES) {
-              const sEnd = Math.min(s + SUB_CHUNK_SAMPLES + 16000 * 2, endSample);
-              const subWav = encodeWAV(samples.subarray(s, sEnd), 16000);
+          const SUB_CHUNK_SAMPLES = 16000 * 45;
+          for (let s = startSample; s < endSample; s += SUB_CHUNK_SAMPLES) {
+            const sEnd = Math.min(s + SUB_CHUNK_SAMPLES + 16000 * 1, endSample);
+            const prep = prepareChunkAudioForASR(samples.subarray(s, sEnd), 16000);
+            if (prep.hasSpeech) {
+              const subWav = encodeWAV(prep.samples, 16000);
               subApiBlobs.push(new Blob([subWav], { type: 'audio/wav' }));
-              if (sEnd >= endSample) break;
             }
-          } else {
-            subApiBlobs.push(wavBlob);
+            if (sEnd >= endSample) break;
           }
           subSections.push({
             section_idx: k + 1,
@@ -2335,7 +2390,7 @@ ${JSON.stringify(payload)}`;
       const maxWorkers = Math.min(groqActive ? 4 : keysCount, subSections.length);
       let nextSecIdx = 0;
 
-      async function transcribeChunkAudio(chunkBlob, sec, bIdx, apiBlobsCount, highPrecision = false) {
+      async function transcribeChunkAudio(chunkBlob, sec, bIdx, apiBlobsCount, highPrecision = false, prevSpeaker = '') {
         const groqKey = getActiveGroqKey();
         const [b64, firstWRes] = await Promise.all([
           blobToBase64(chunkBlob),
@@ -2362,9 +2417,10 @@ ${JSON.stringify(payload)}`;
         const segInfo = subSections.length > 1
           ? `5-min section ${sec.section_idx} of ${subSections.length} (part ${bIdx + 1}/${apiBlobsCount}, ${sec.start_formatted}-${sec.end_formatted})`
           : (apiBlobsCount > 1 ? `part ${bIdx + 1}/${apiBlobsCount} of ${sec.start_formatted}-${sec.end_formatted}` : '');
+        const speakerCtx = prevSpeaker ? ` Previous chunk ended with: ${prevSpeaker}.` : '';
 
         const whisperRef = (wRes && wRes.text) ? wRes.text : '';
-        const prompt = buildAudioTranscriptionPrompt(artisanHint, sectionHint, subSections.length > 1 || apiBlobsCount > 1, segInfo, highPrecision, whisperRef);
+        const prompt = buildAudioTranscriptionPrompt(artisanHint, sectionHint, subSections.length > 1 || apiBlobsCount > 1, segInfo + speakerCtx, highPrecision, whisperRef);
 
         let res = await callGeminiContent(activeKey, prompt, filePart, subSections.length > 1 || apiBlobsCount > 1, highPrecision);
         let partTurns = normalizeParsedTurns(res);
@@ -2401,7 +2457,8 @@ ${JSON.stringify(payload)}`;
           let secNeedsAttn = false;
 
           for (let bIdx = 0; bIdx < apiBlobs.length; bIdx++) {
-            const { res, partTurns } = await transcribeChunkAudio(apiBlobs[bIdx], sec, bIdx, apiBlobs.length, false);
+            const prevSpeaker = combinedSecTurns.length > 0 ? combinedSecTurns[combinedSecTurns.length - 1].speaker : '';
+            const { res, partTurns } = await transcribeChunkAudio(apiBlobs[bIdx], sec, bIdx, apiBlobs.length, false, prevSpeaker);
             if (res) {
               if (res.detected_language && !lockedLangCode) detectedLanguage = res.detected_language;
               if (res.is_multi_speaker) isMultiSpeaker = true;
