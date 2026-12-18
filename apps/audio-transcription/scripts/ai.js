@@ -9,9 +9,12 @@
   const OWN_GROQ = 'studio_groq_key';
 
   // Best first. Models that are missing or have no quota on this key are skipped for the session.
-  const AUDIO_MODELS = ['gemini-3-pro-preview', 'gemini-pro-latest', 'gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-2.5-flash'];
-  const TEXT_MODELS = ['gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-2.5-flash', 'gemini-flash-lite-latest'];
-  const GROQ_TEXT_MODELS = ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile'];
+  // Pro models have no free quota (skipped after one call) but are used if billing is enabled.
+  const AUDIO_MODELS = ['gemini-3.1-pro-preview', 'gemini-pro-latest', 'gemini-3.7-flash', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3-flash-preview', 'gemini-flash-latest'];
+  const TEXT_MODELS = ['gemini-3.7-flash', 'gemini-3.5-flash', 'gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-3.5-flash-lite', 'gemini-flash-lite-latest'];
+  // Google's dedicated speech-to-text model: plain text only, fast, covers Odia (Whisper does not).
+  const DRAFT_MODELS = ['gemini-3.5-transcribe'];
+  const GROQ_TEXT_MODELS = ['openai/gpt-oss-120b'];
   const unavailableModels = new Set();
 
   const ownKey = (name) => {
@@ -42,7 +45,7 @@
     };
     return (fn) => new Promise((resolve, reject) => { queue.push({ fn, resolve, reject }); next(); });
   }
-  const geminiSlot = limiter(2);
+  const geminiSlot = limiter(4);
   const groqSlot = limiter(3);
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -72,21 +75,36 @@
   }
 
   // ---------- Gemini ----------
-  async function geminiRequest(model, body, signal) {
+  async function geminiRequest(model, body, signal, timeoutMs) {
     const key = ownKey(OWN_GEMINI);
     const path = `v1beta/models/${model}:generateContent`;
     const url = key
       ? `https://generativelanguage.googleapis.com/${path}?key=${encodeURIComponent(key)}`
       : `/api/gemini/${path}`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      credentials: key ? 'omit' : 'same-origin',
-      body: JSON.stringify(body),
-      signal,
-    });
-    if (!res.ok) throw await readError(res);
-    const data = await res.json();
+    // Free-tier calls sometimes hang for many minutes: give up after timeoutMs and try another model.
+    const ctrl = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, timeoutMs);
+    const onAbort = () => ctrl.abort();
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    let res, data;
+    try {
+      res = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: key ? 'omit' : 'same-origin',
+        body: JSON.stringify(body),
+        signal: ctrl.signal,
+      });
+      if (!res.ok) throw await readError(res);
+      data = await res.json();
+    } catch (e) {
+      if (timedOut) throw new AIError(`${model} took too long`, 504);
+      throw e;
+    } finally {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onAbort);
+    }
     const cand = data.candidates && data.candidates[0];
     const text = ((cand && cand.content && cand.content.parts) || []).map((p) => p.text || '').join('');
     if (!text.trim()) {
@@ -102,48 +120,111 @@
     if (opts.schema) cfg.responseSchema = opts.schema;
     // Gemini 3 is tuned for its default temperature; lowering it can cause repetition loops.
     if (!/^gemini-3/.test(model)) cfg.temperature = opts.temperature != null ? opts.temperature : 0.2;
+    // Less "thinking" keeps free-tier calls fast; listening and checking don't need long reasoning.
+    if (/^gemini-3(\.\d+)?-flash/.test(model) && opts.thinking !== false) cfg.thinkingConfig = { thinkingLevel: 'low' };
     return cfg;
   }
 
-  // Tries models in order; retries rate limits with backoff; returns { text, model }.
-  async function gemini({ prompt, audio, models, json, schema, maxOutputTokens, onStatus, signal }) {
-    const list = (models || TEXT_MODELS).filter((m) => !unavailableModels.has(m));
-    if (!list.length) throw new AIError('No Gemini model is available for this key right now.', 503);
-    const parts = [{ text: prompt }];
-    if (audio) parts.push({ inline_data: { mime_type: audio.mimeType, data: audio.base64 } });
+  // Models that were busy or slow recently are tried last for a few minutes.
+  const busyUntil = new Map();
+  const markBusy = (model) => busyUntil.set(model, Date.now() + 5 * 60000);
+  function orderModels(list) {
+    const now = Date.now();
+    const usable = list.filter((m) => !unavailableModels.has(m));
+    return usable.filter((m) => !(busyUntil.get(m) > now)).concat(usable.filter((m) => busyUntil.get(m) > now));
+  }
+
+  // One model: retries short rate limits, gives up quickly when it is overloaded or slow.
+  async function tryModel(model, body, signal, timeoutMs, onStatus) {
     let lastErr;
-    for (const model of list) {
-      const body = {
-        contents: [{ role: 'user', parts }],
-        generationConfig: generationConfig(model, { json, schema, maxOutputTokens }),
-        safetySettings: ['HARASSMENT', 'HATE_SPEECH', 'SEXUALLY_EXPLICIT', 'DANGEROUS_CONTENT'].map((c) => ({
-          category: 'HARM_CATEGORY_' + c, threshold: 'BLOCK_NONE',
-        })),
-      };
-      for (let attempt = 0; attempt < 4; attempt++) {
-        try {
-          return await geminiSlot(() => geminiRequest(model, body, signal));
-        } catch (e) {
-          lastErr = e;
-          if (signal && signal.aborted) throw e;
-          const msg = String(e.message || '').toLowerCase();
-          if (e.status === 401 || e.status === 403 && /sign in|not allowed/.test(msg)) throw e; // auth problem: stop
-          if (e.status === 404 || /not found|not supported|is not available/.test(msg) || /limit: 0\b/.test(msg)) {
-            unavailableModels.add(model);
-            break; // next model
-          }
-          if (e.status === 429 || e.status === 503 || e.status === 500 || e.status === 502 || e.name === 'TypeError') {
-            if (/per day|perday|daily/.test(msg)) { unavailableModels.add(model); break; }
-            const wait = Math.min(60000, e.retryAfterMs || 2000 * Math.pow(2, attempt));
-            onStatus && onStatus(`Rate limited on ${model}, waiting ${Math.round(wait / 1000)}s`);
-            await sleep(wait);
-            continue;
-          }
-          break; // other errors: try next model
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        return await geminiSlot(() => geminiRequest(model, body, signal, timeoutMs));
+      } catch (e) {
+        lastErr = e;
+        if (signal.aborted) throw e;
+        const msg = String(e.message || '').toLowerCase();
+        if (e.status === 401 || (e.status === 403 && /sign in|not allowed/.test(msg))) { e.fatal = true; throw e; }
+        if (e.status === 504) { markBusy(model); throw e; }
+        if (e.status === 404 || /not found|not supported|is not available|no longer available/.test(msg) || /limit: 0\b/.test(msg)) {
+          unavailableModels.add(model);
+          throw e;
         }
+        if (e.status === 429 || e.status === 503 || e.status === 500 || e.status === 502 || e.name === 'TypeError') {
+          if (/per day|perday|daily/.test(msg)) { unavailableModels.add(model); throw e; }
+          if (e.status === 503 && attempt >= 1) { markBusy(model); throw e; }
+          const wait = Math.min(60000, e.retryAfterMs || 2000 * Math.pow(2, attempt));
+          onStatus && onStatus(`Waiting ${Math.round(wait / 1000)}s for ${model}`);
+          await sleep(wait);
+          if (signal.aborted) throw e;
+          continue;
+        }
+        throw e; // other errors: next model
       }
     }
-    throw lastErr || new AIError('Gemini request failed', 500);
+    throw lastErr;
+  }
+
+  // Asks the best available model; if it has not answered within a minute, also asks the next
+  // one and keeps whichever answers first (free-tier response times swing from seconds to minutes).
+  function gemini({ prompt, audio, models, json, schema, maxOutputTokens, onStatus, signal }) {
+    const list = orderModels(models || TEXT_MODELS);
+    if (!list.length) return Promise.reject(new AIError('No Gemini model is available for this key right now.', 503));
+    const parts = [{ text: prompt }];
+    if (audio) parts.push({ inline_data: { mime_type: audio.mimeType, data: audio.base64 } });
+    const bodyFor = (model) => ({
+      contents: [{ role: 'user', parts }],
+      generationConfig: generationConfig(model, { json, schema, maxOutputTokens }),
+      safetySettings: ['HARASSMENT', 'HATE_SPEECH', 'SEXUALLY_EXPLICIT', 'DANGEROUS_CONTENT'].map((c) => ({
+        category: 'HARM_CATEGORY_' + c, threshold: 'BLOCK_NONE',
+      })),
+    });
+    const timeoutMs = audio ? 240000 : 120000;
+    const hedgeMs = audio ? 60000 : 40000;
+    const MAX_LANES = 3;
+
+    return new Promise((resolve, reject) => {
+      const lanes = new Set();
+      let next = 0, done = false, lastErr = null;
+      const stopAll = () => { lanes.forEach((c) => c.abort()); lanes.clear(); if (signal) signal.removeEventListener('abort', onCancel); };
+      const finish = (fn, v) => { if (done) return; done = true; stopAll(); fn(v); };
+      const onCancel = () => finish(reject, new DOMException('Cancelled', 'AbortError'));
+      if (signal) { if (signal.aborted) return onCancel(); signal.addEventListener('abort', onCancel); }
+
+      function launch() {
+        if (done) return;
+        if (next >= list.length) {
+          if (!lanes.size) finish(reject, lastErr || new AIError('Gemini request failed', 500));
+          return;
+        }
+        if (lanes.size >= MAX_LANES) return;
+        const model = list[next++];
+        const ctrl = new AbortController();
+        lanes.add(ctrl);
+        const hedge = setTimeout(() => {
+          if (!done && next < list.length) { onStatus && onStatus(`${model} is slow, also asking ${list[next]}`); launch(); }
+        }, hedgeMs);
+        tryModel(model, bodyFor(model), ctrl.signal, timeoutMs, onStatus).then(
+          (r) => { clearTimeout(hedge); finish(resolve, r); },
+          (e) => {
+            clearTimeout(hedge);
+            lanes.delete(ctrl);
+            if (done) return;
+            lastErr = e;
+            if (e.fatal) return finish(reject, e);
+            launch();
+          }
+        );
+      }
+      launch();
+    });
+  }
+
+  // Independent plain-text draft from Google's transcription model (second engine next to Whisper).
+  async function googleDraft({ audio, languageName, hints, onStatus, signal }) {
+    const prompt = `Transcribe this audio verbatim in the original language and script${languageName ? ` (${languageName})` : ''}. Do not translate.${hints ? ` Context: ${hints.slice(0, 500)}` : ''}`;
+    const r = await gemini({ prompt, audio, models: DRAFT_MODELS, onStatus, signal });
+    return { text: r.text, engine: 'Google transcribe', reliability: 0.75 };
   }
 
   // ---------- Groq ----------
@@ -242,7 +323,7 @@
 
   window.StudioAI = {
     AUDIO_MODELS, TEXT_MODELS, OWN_GEMINI, OWN_GROQ,
-    status, gemini, whisper, groqChat, textTask, parseJson, AIError,
+    status, gemini, whisper, googleDraft, groqChat, textTask, parseJson, AIError,
     resetModelAvailability: () => unavailableModels.clear(),
   };
 })();

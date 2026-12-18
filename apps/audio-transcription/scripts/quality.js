@@ -88,6 +88,7 @@
   }
 
   function whisperReliability(w) {
+    if (w && typeof w.reliability === 'number') return w.reliability;
     const segs = (w && w.segments) || [];
     if (!segs.length) return null;
     const speech = segs.filter((s) => (s.no_speech_prob || 0) < 0.6);
@@ -138,8 +139,8 @@
     if (whisper && whisper.text && wRel != null && wRel > 0.45) {
       agree = similarity(text, whisper.text);
       if (agree != null && dominantScript(whisper.text) === dominantScript(text)) {
-        if (agree < 0.3) { score -= 25; issues.push('Large disagreement with Whisper'); }
-        else if (agree < 0.45) { score -= 10; issues.push('Some disagreement with Whisper'); }
+        if (agree < 0.3) { score -= 25; issues.push('Large disagreement with the second speech engine'); }
+        else if (agree < 0.45) { score -= 10; issues.push('Some disagreement with the second speech engine'); }
       }
     }
 

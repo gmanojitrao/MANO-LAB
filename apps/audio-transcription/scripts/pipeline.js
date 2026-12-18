@@ -14,7 +14,8 @@
   const AI = window.StudioAI;
   const Q = window.StudioQuality;
 
-  const PART_SECONDS = 300;
+  // 3-minute parts: quick enough for free-tier response times, long enough to keep context.
+  const PART_SECONDS = 180;
   const PASS_SCORE = 75;
 
   // Whisper's language codes for the languages offered in the studio (Odia is not supported by Whisper).
@@ -210,9 +211,14 @@ Return JSON only.`;
       if (prev && prev.text === text) continue; // drop exact duplicate lines
       let start = Number(t.start);
       if (!isFinite(start) || start < 0) start = prev ? prev.relStart : 0;
-      start = Math.min(start, part.end - part.start);
-      out.push({ relStart: start, start: part.start + start, speaker: String(t.speaker || '').trim() || 'S?', text });
+      if (prev && start < prev.relStart) start = prev.relStart; // keep times in order
+      out.push({ relStart: start, start: 0, speaker: String(t.speaker || '').trim() || 'S?', text });
     }
+    // The model's clock can drift past the real length of the clip: if so, stretch all times to fit.
+    const dur = part.end - part.start;
+    const maxRel = out.length ? out[out.length - 1].relStart : 0;
+    const scale = maxRel > dur * 0.98 ? (dur * 0.96) / maxRel : 1;
+    out.forEach((t) => { t.relStart = Math.min(t.relStart * scale, dur); t.start = part.start + t.relStart; });
     return out;
   }
 
@@ -481,11 +487,19 @@ ${slice.map((t, k) => `${k + 1}. ${t.text}`).join('\n')}`;
     const whisperLang = language.whisper || null;
     const useWhisper = st.groq && (language.code === 'auto' || WHISPER_CODES.has(language.whisper));
     parts.forEach((p) => { p.mp3 = A.encodeMp3(p.samples); });
+    // Where Whisper can't help (Odia, no Groq key, Whisper failed), Google's transcription model makes the draft.
+    const googleDraft = (p) => p.mp3
+      .then(async (blob) => AI.googleDraft({
+        audio: { mimeType: 'audio/mp3', base64: await A.blobToBase64(blob) },
+        languageName: language.code === 'auto' ? '' : language.name,
+        hints: ctx.hints, onStatus: ctx.onStatus, signal: opts.signal,
+      }))
+      .catch((e) => { ctx.log && ctx.log(`Second-engine draft unavailable for part ${p.index + 1}: ${e.message}`); return null; });
     const whisperJobs = parts.map((p) => {
-      if (!useWhisper) return Promise.resolve(null);
+      if (!useWhisper) return googleDraft(p);
       return p.mp3.then((blob) =>
         AI.whisper({ blob, filename: `part${p.index + 1}.mp3`, language: whisperLang, prompt: ctx.hints, onStatus: ctx.onStatus })
-      ).catch((e) => { ctx.log && ctx.log(`Whisper draft unavailable for part ${p.index + 1}: ${e.message}`); return null; });
+      ).catch((e) => { ctx.log && ctx.log(`Whisper unavailable for part ${p.index + 1} (${e.message}), using Google's transcription model`); return googleDraft(p); });
     });
 
     const session = {
