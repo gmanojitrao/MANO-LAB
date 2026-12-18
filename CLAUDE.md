@@ -1,0 +1,41 @@
+# MANO-LAB
+
+Static-first collection of micro-apps, live at https://mano-lab.pages.dev.
+- `index.html`: lab home page. `apps/<name>/`: one self-contained app per folder.
+- `src/scripts/auth.js`: shared Google sign-in used by the apps (`../../src/scripts/auth.js`).
+  It also reroutes Gemini calls made with the placeholder key `MANO_PROXY` to `/api/gemini`.
+- `functions/`: Cloudflare Pages Functions (server side, run on Cloudflare):
+  - `api/session.js`: verifies the Google ID token, sets a signed HttpOnly session cookie.
+  - `api/gemini/[[path]].js`: Gemini proxy; adds the server-side key for allowed users.
+  - `_middleware.js`: owner-only private apps + hides repo/Python files from the website.
+  - `_routes.json` (repo root) lists the only paths that invoke Functions; keep it in sync
+    with `_middleware.js`.
+- Flagship app: `apps/audio-transcription/index.html` (OmniScribe Studio). The separate
+  `artisan-audio-transcription` GitHub repo is only an old copy of this file.
+- Python files at the root (`server.py`, `start_lab.bat`, etc.) are an optional local
+  FastAPI engine on http://127.0.0.1:8000. They are not part of the website.
+
+## Deploying
+- Cloudflare Pages project `mano-lab` is connected to this GitHub repo (`main` branch),
+  with no build step. **Pushing to `main` deploys to production automatically.**
+  Other branches get preview deployments.
+- So "deploy" means: commit, then `git push origin main`. No wrangler needed.
+- `.env` (git-ignored, never commit it or print it) holds `CLOUDFLARE_API_TOKEN`, used only
+  to check deployment status through the Cloudflare API (account `6498d109c576427ad1e52fc1b42350be`).
+
+## Cloudflare secrets (Pages project settings -> Variables and Secrets, Production)
+- `SESSION_SECRET` (required, 32+ random chars): signs session cookies.
+- `GEMINI_API_KEYS` (comma separated): server-side Gemini keys. Never in the code.
+- Optional: `AI_ALLOWED_EMAILS` (who besides the owner may use the server keys; `*` = any
+  signed-in Google account), `LOUNGE_EMAILS` (who may open the private lounge),
+  `OWNER_EMAIL`, `GOOGLE_CLIENT_ID`.
+
+## Local testing
+- `npx wrangler pages dev . --port 8788` runs the site with Functions; local secrets go in
+  `.dev.vars` (git-ignored).
+
+## Rules
+- Never commit API keys or secrets; server-side keys live only in Cloudflare secrets.
+- Keep each app self-contained in its folder; no build tooling.
+- Pin CDN library versions (no `@latest`).
+- Ask before pushing to `main`, since that publishes to the live site.

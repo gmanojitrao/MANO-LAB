@@ -12,6 +12,96 @@
   const STORAGE_KEY_USER = 'mano_auth_user';
   const STORAGE_KEY_REGISTRY = 'mano_access_registry';
   const STORAGE_KEY_CLIENT_ID = 'mano_google_client_id';
+  const STORAGE_KEY_AI_PROXY = 'mano_ai_proxy';
+
+  // --- SERVER-SIDE AI KEYS (Cloudflare Pages Function /api/gemini) ---
+  // The real Gemini keys live in a Cloudflare secret. Pages put this placeholder in their key
+  // pool; any Gemini request made with it is rerouted to /api/gemini, which adds the real key
+  // on the server after checking the signed-in session. The browser never sees a key.
+  const PROXY_KEY = 'MANO_PROXY';
+  const GEMINI_HOST = 'https://generativelanguage.googleapis.com/';
+  const builtinGeminiKeys = window.MANO_BUILTIN_GEMINI_KEYS || [];
+  window.MANO_BUILTIN_GEMINI_KEYS = builtinGeminiKeys;
+  window.MANO_PROXY_KEY = PROXY_KEY;
+
+  function setAiProxyEnabled(enabled) {
+    builtinGeminiKeys.length = 0;
+    if (enabled) builtinGeminiKeys.push(PROXY_KEY);
+    try {
+      if (enabled) localStorage.setItem(STORAGE_KEY_AI_PROXY, '1');
+      else localStorage.removeItem(STORAGE_KEY_AI_PROXY);
+    } catch (e) {}
+    window.dispatchEvent(new CustomEvent('mano-ai-keys-changed', { detail: { enabled: !!enabled } }));
+  }
+  try {
+    if (localStorage.getItem(STORAGE_KEY_AI_PROXY) === '1' && builtinGeminiKeys.length === 0) {
+      builtinGeminiKeys.push(PROXY_KEY);
+    }
+  } catch (e) {}
+
+  if (window.fetch && !window.fetch.__manoProxy) {
+    const nativeFetch = window.fetch.bind(window);
+    const proxiedFetch = function (input, init) {
+      const url = typeof input === 'string' ? input : (input && input.url) || '';
+      if (url.startsWith(GEMINI_HOST) && url.includes('key=' + PROXY_KEY)) {
+        const u = new URL(url);
+        u.searchParams.delete('key');
+        const opts = Object.assign({}, init || {}, { credentials: 'same-origin' });
+        return nativeFetch('/api/gemini' + u.pathname + u.search, opts);
+      }
+      return nativeFetch(input, init);
+    };
+    proxiedFetch.__manoProxy = true;
+    window.fetch = proxiedFetch;
+  }
+
+  // Server-side session state ({ signedIn, email, owner, ai }) or null when no server is available
+  let serverSession = null;
+
+  async function refreshServerSession() {
+    try {
+      const res = await fetch('/api/session', { credentials: 'same-origin', headers: { accept: 'application/json' } });
+      const type = res.headers.get('content-type') || '';
+      if (!res.ok || !type.includes('application/json')) return null; // e.g. local Python server
+      serverSession = await res.json();
+      setAiProxyEnabled(!!serverSession.ai);
+      return serverSession;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function startServerSession(credential) {
+    try {
+      const res = await fetch('/api/session', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ credential })
+      });
+      const type = res.headers.get('content-type') || '';
+      if (!type.includes('application/json')) return null;
+      const data = await res.json();
+      if (!res.ok) {
+        console.warn('Server sign-in failed:', data && data.error && data.error.message);
+        return null;
+      }
+      serverSession = data;
+      setAiProxyEnabled(!!data.ai);
+      return data;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function safeNextPath() {
+    try {
+      const next = new URLSearchParams(window.location.search).get('next') || '';
+      return next.startsWith('/') && !next.startsWith('//') ? next : '';
+    } catch (e) {
+      return '';
+    }
+  }
 
   // Available Protected Sections in Mano Lab
   const SECTIONS = {
@@ -695,6 +785,12 @@
       if (window.onManoAuthChanged) {
         window.onManoAuthChanged(userObj);
       }
+
+      // Let the server verify the Google token and open a real session (private apps, AI keys)
+      startServerSession(response.credential).then(() => {
+        const next = safeNextPath();
+        if (next) window.location.assign(next);
+      });
     } catch (e) {
       alert('Sign-in error: ' + e.message);
     }
@@ -928,6 +1024,9 @@
 
   function signOut() {
     setUser(null);
+    serverSession = null;
+    setAiProxyEnabled(false);
+    fetch('/api/session', { method: 'DELETE', credentials: 'same-origin' }).catch(() => {});
     renderAuthSlot();
     const menu = document.getElementById('mano-user-dropdown');
     if (menu) menu.classList.remove('show');
@@ -1417,16 +1516,40 @@
   }
 
   // --- INIT ---
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => {
-      injectStyles();
-      loadGoogleGIS();
+  async function syncWithServer() {
+    const s = await refreshServerSession();
+    if (!s) return; // no server (local Python engine or offline): keep local behaviour
+    const local = getUser();
+    // A sign-in from before server sessions existed (or an expired one): ask to sign in again
+    if (local && !s.signedIn) {
+      setUser(null);
       renderAuthSlot();
-    });
-  } else {
+      if (window.onManoAuthChanged) window.onManoAuthChanged(null);
+    }
+    // Redirected here by a private app: open the sign-in dialog
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('signin') === '1') {
+      if (s.signedIn) {
+        // The server sent us back even though we have a session, so this account is not allowed
+        if (safeNextPath()) alert('Your account does not have access to that private app.');
+        history.replaceState(null, '', window.location.pathname);
+      } else {
+        openSignInModal();
+      }
+    }
+  }
+
+  function initAuth() {
     injectStyles();
     loadGoogleGIS();
     renderAuthSlot();
+    syncWithServer();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initAuth);
+  } else {
+    initAuth();
   }
 
   // Export to window
@@ -1454,7 +1577,9 @@
     openPrivateCorner,
     closePrivateCorner,
     openPrivateCornerGate,
-    closePrivateCornerGate
+    closePrivateCornerGate,
+    refreshServerSession,
+    getServerSession: () => serverSession
   };
 
 })();

@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://unpkg.com/lucide@1.94.0/dist/umd/lucide.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="../../src/scripts/auth.js"></script>
@@ -1401,8 +1401,10 @@
       showToast(`Intelligently synthesizing ${count} presentation slides...`);
 
       // 1. Check if Gemini API key exists
-      const apiKey = localStorage.getItem('omniscribe_gemini_key') || localStorage.getItem('manolab_gemini_key');
-      if (apiKey && apiKey.startsWith('AIzaSy')) {
+      // Own key from Settings first, otherwise the server-side key (signed-in owner only)
+      const ownKey = (localStorage.getItem('omniscribe_gemini_key') || localStorage.getItem('manolab_gemini_key') || '').split(/[\s,;]+/)[0].trim();
+      const apiKey = ownKey || (window.MANO_BUILTIN_GEMINI_KEYS || [])[0] || '';
+      if (apiKey && (apiKey.startsWith('AIzaSy') || apiKey.startsWith('AQ.') || apiKey === window.MANO_PROXY_KEY)) {
         try {
           const aiSlides = await callGeminiSlideGeneration(text, count, apiKey);
           if (aiSlides && aiSlides.length >= 2) {
@@ -1577,7 +1579,7 @@ Each slide object must have:
 SOURCE DOCUMENT:
 ${text.slice(0, 12000)}`;
 
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${apiKey}`;
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

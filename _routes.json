@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "include": [
+    "/api/*",
+    "/apps/dossier-reader",
+    "/apps/dossier-reader/*",
+    "/apps/slide-deck",
+    "/apps/slide-deck/*",
+    "/apps/visual-story-generator",
+    "/apps/visual-story-generator/*",
+    "/apps/lounge",
+    "/apps/lounge/*",
+    "/static/*",
+    "/functions/*",
+    "/server.py",
+    "/config.py",
+    "/audio_processor.py",
+    "/batch_orchestrator.py",
+    "/transcription_engine.py",
+    "/document_generator.py",
+    "/artisan_organizer.py",
+    "/omniscribe_cli.py",
+    "/requirements.txt",
+    "/start_lab.bat",
+    "/start_omniscribe.bat",
+    "/.env.example",
+    "/.gitignore",
+    "/CLAUDE.md",
+    "/README.md"
+  ],
+  "exclude": []
+}

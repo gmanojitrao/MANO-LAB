@@ -29,6 +29,9 @@ wheels/
 .env.local
 .env.*.local
 *.key
+.dev.vars
+.wrangler/
+node_modules/
 
 # Processing Dumps & Output Files
 temp_processing/
