@@ -10,8 +10,14 @@ Static-first collection of micro-apps, live at https://mano-lab.pages.dev.
   - `_middleware.js`: owner-only private apps + hides repo/Python files from the website.
   - `_routes.json` (repo root) lists the only paths that invoke Functions; keep it in sync
     with `_middleware.js`.
-- Flagship app: `apps/audio-transcription/index.html` (OmniScribe Studio). The separate
-  `artisan-audio-transcription` GitHub repo is only an old copy of this file.
+- Flagship app: `apps/audio-transcription/` = Transcription Studio (replaces the old OmniScribe
+  and OmniTranscribe Global; `apps/global-transcribe/` now only redirects here). Scripts:
+  `audio.js` (decode, clean, split at pauses, MP3), `ai.js` (Gemini + Groq, own keys or proxy,
+  model fallback, rate-limit backoff), `quality.js` (automatic checks), `pipeline.js`
+  (Whisper draft -> Gemini transcript -> review/score -> redo weak parts -> translate -> speaker
+  names + summary), `exporters.js` (docx/pdf/txt/md/srt/zip), `app.js` (UI, IndexedDB library).
+  The separate `artisan-audio-transcription` GitHub repo is only an old copy.
+- `functions/api/groq/[[path]].js`: Groq proxy (Whisper + chat) using `GROQ_API_KEYS`.
 - Python files at the root (`server.py`, `start_lab.bat`, etc.) are an optional local
   FastAPI engine on http://127.0.0.1:8000. They are not part of the website.
 
@@ -26,6 +32,7 @@ Static-first collection of micro-apps, live at https://mano-lab.pages.dev.
 ## Cloudflare secrets (Pages project settings -> Variables and Secrets, Production)
 - `SESSION_SECRET` (required, 32+ random chars): signs session cookies.
 - `GEMINI_API_KEYS` (comma separated): server-side Gemini keys. Never in the code.
+- `GROQ_API_KEYS` (comma separated): server-side Groq keys (Whisper large-v3 cross-check).
 - Optional: `AI_ALLOWED_EMAILS` (who besides the owner may use the server keys; `*` = any
   signed-in Google account), `LOUNGE_EMAILS` (who may open the private lounge),
   `OWNER_EMAIL`, `GOOGLE_CLIENT_ID`.

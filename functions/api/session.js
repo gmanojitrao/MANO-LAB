@@ -16,11 +16,15 @@ import {
 } from '../_lib/auth.js';
 
 function describe(email, env) {
+  const allowed = canUseAI(email, env);
+  const gemini = allowed && !!String(env.GEMINI_API_KEYS || env.GEMINI_API_KEY || '').trim();
+  const groq = allowed && !!String(env.GROQ_API_KEYS || env.GROQ_API_KEY || '').trim();
   return {
     signedIn: !!email,
     email: email || null,
     owner: isOwner(email, env),
-    ai: canUseAI(email, env) && !!(env.GEMINI_API_KEYS || '').trim(),
+    ai: gemini,
+    providers: { gemini, groq },
   };
 }
 
