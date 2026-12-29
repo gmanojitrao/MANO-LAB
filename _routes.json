@@ -2,6 +2,8 @@
   "version": 1,
   "include": [
     "/api/*",
+    "/corner",
+    "/corner/",
     "/console",
     "/console/*",
     "/apps/field-notes",

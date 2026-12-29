@@ -48,6 +48,14 @@ export async function onRequest(context) {
     return notFound(context);
   }
 
+  // Short address to type on a phone: /corner -> the hidden corner (approved accounts only)
+  if (path === '/corner' || path === '/corner/') {
+    const session = await getSession(request, env);
+    const access = await accessFor(session && session.email, env);
+    if (!access.corner) return notFound(context);
+    return new Response(null, { status: 302, headers: { location: '/apps/field-notes/', 'cache-control': 'no-store' } });
+  }
+
   const area = PRIVATE_AREAS.find((a) => path === a.prefix || path.startsWith(a.prefix + '/'));
   if (area) {
     const session = await getSession(request, env);

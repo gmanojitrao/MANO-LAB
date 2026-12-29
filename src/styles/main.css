@@ -112,6 +112,17 @@ a {
   font-family: var(--font-mono);
 }
 
+[data-mano-door] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (max-width: 480px) {
+  .brand-link { white-space: nowrap; gap: 0.4rem; }
+  .brand-badge { padding: 0.15rem 0.45rem; font-size: 0.65rem; white-space: nowrap; }
+  .mano-user-name { display: none; }
+}
+
 .header-nav {
   display: none;
   align-items: center;
