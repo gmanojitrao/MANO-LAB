@@ -48,65 +48,6 @@ const ALL_MANO_APPS = [
     tags: ["Living Art", "Light Weaving", "Generative", "4K Export"],
     badge: "Original Art Form"
   },
-  // Private Corner / Owner Apps (Preserved in codebase):
-  {
-    id: "dossier-reader",
-    name: "DocLens: Dossier Reader",
-    tagline: "Client-side PDF & text reader with dossier intelligence and narration",
-    description: "Zero-cloud private document intelligence reader. Render PDFs, text, and markdown with instant full-text search, reading themes, automated metrics, scratchpad, and text-to-speech audio narration.",
-    category: "Private",
-    route: "apps/dossier-reader/",
-    status: "Private Dev",
-    featured: false,
-    hidden: true,
-    private: true,
-    emoji: "📖",
-    accentColor: "#2e7d5b",
-    tags: ["Local PDF", "Dossier Summary", "TTS Narration", "Private Notes"],
-    badge: "Private Suite"
-  },
-  {
-    id: "slide-deck",
-    name: "SlideCraft Studio",
-    tagline: "WYSIWYG 16:9 presentation studio with Google Slides & PowerPoint tools",
-    description: "Private slide deck editor with real-time canvas editing, multiple themes, and offline presentation.",
-    category: "Private",
-    route: "apps/slide-deck/",
-    status: "Private Dev",
-    featured: false,
-    hidden: true,
-    private: true,
-    emoji: "📽️",
-    accentColor: "#b45309"
-  },
-  {
-    id: "visual-story-generator",
-    name: "Visual Story Studio",
-    tagline: "2.5D rigged character animation, real-time lip-sync & studio voice mastering",
-    description: "Turn stories into cinematic animated 9:16 vertical shorts. Features sculpted rigged character archetypes with procedural breathing, eye blinking, dynamic audio-driven mouth lip-sync, in-browser studio microphone recording with warm mastering DSP, and 60 FPS video export.",
-    category: "Private",
-    route: "apps/visual-story-generator/",
-    status: "Private Dev",
-    featured: false,
-    hidden: true,
-    private: true,
-    emoji: "🎬",
-    accentColor: "#b45309",
-    tags: ["Rigged Characters", "Real Lip-Sync", "Studio Voice", "9:16 Video Export"],
-    badge: "Animation Studio"
-  },
-  // Preserved & hidden:
-  {
-    id: "lounge",
-    name: "Private Room",
-    tagline: "Private chat and multiplayer racing",
-    description: "Private room with real-time P2P WebRTC chat and multiplayer Turbo Typist racing.",
-    category: "Private",
-    route: "apps/lounge/",
-    status: "Hidden",
-    featured: false,
-    hidden: true
-  },
   {
     id: "unborn-realm",
     name: "THE UNBORN REALM",
@@ -200,7 +141,7 @@ const ALL_MANO_APPS = [
 // Active visible applications for the public homepage
 const MANO_APPS = ALL_MANO_APPS.filter(app => !app.hidden);
 
-// Private Corner / Owner Apps Suite
+// Other hidden (unlisted) creations
 const PRIVATE_APPS = ALL_MANO_APPS.filter(app => app.hidden || app.private);
 
 const MANO_CATEGORIES = [

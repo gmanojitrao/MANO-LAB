@@ -4,7 +4,6 @@
 //   DELETE -> sign out (clear cookie)
 import {
   apiError,
-  canUseAI,
   clearSessionCookie,
   createSessionCookie,
   getSession,
@@ -14,23 +13,35 @@ import {
   sessionSecret,
   verifyGoogleIdToken,
 } from '../_lib/auth.js';
+import { APP_LINKS, accessFor, recordSignIn } from '../_lib/access.js';
 
-function describe(email, env) {
-  const allowed = canUseAI(email, env);
-  const gemini = allowed && !!String(env.GEMINI_API_KEYS || env.GEMINI_API_KEY || '').trim();
-  const groq = allowed && !!String(env.GROQ_API_KEYS || env.GROQ_API_KEY || '').trim();
-  return {
+// Only what this account may use is sent; nothing about features it cannot open.
+async function describe(email, env) {
+  const a = await accessFor(email, env);
+  const gemini = a.ai && !!String(env.GEMINI_API_KEYS || env.GEMINI_API_KEY || '').trim();
+  const groq = a.ai && !!String(env.GROQ_API_KEYS || env.GROQ_API_KEY || '').trim();
+  const out = {
     signedIn: !!email,
     email: email || null,
     owner: isOwner(email, env),
     ai: gemini,
     providers: { gemini, groq },
   };
+  if (a.corner) {
+    out.corner = true;
+    out.door = '/apps/field-notes/'; // where the hidden door leads (sent only to approved accounts)
+  }
+  const apps = ['doclens', 'slides', 'story'].filter((k) => a[k]);
+  if (apps.length) {
+    out.apps = apps;
+    out.appLinks = apps.map((k) => ({ key: k, ...APP_LINKS[k] }));
+  }
+  return out;
 }
 
 export async function onRequestGet({ request, env }) {
   const session = await getSession(request, env);
-  return json(describe(session && session.email, env));
+  return json(await describe(session && session.email, env));
 }
 
 export async function onRequestPost({ request, env }) {
@@ -52,7 +63,12 @@ export async function onRequestPost({ request, env }) {
   }
 
   const cookie = await createSessionCookie(identity, env);
-  return json(describe(identity.email, env), 200, { 'set-cookie': cookie });
+  try {
+    await recordSignIn(identity, env);
+  } catch (e) {
+    console.warn('Could not record sign-in', e && e.message);
+  }
+  return json(await describe(identity.email, env), 200, { 'set-cookie': cookie });
 }
 
 export async function onRequestDelete({ request }) {

@@ -17,24 +17,8 @@ export function ownerEmail(env) {
   return (env.OWNER_EMAIL || DEFAULT_OWNER_EMAIL).trim().toLowerCase();
 }
 
-function emailList(value) {
-  return String(value || '')
-    .split(/[\s,;]+/)
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean);
-}
-
 export function isOwner(email, env) {
   return !!email && email === ownerEmail(env);
-}
-
-// Who may use the server-side Gemini keys: the owner, plus AI_ALLOWED_EMAILS
-// (comma separated; "*" allows any signed-in Google account).
-export function canUseAI(email, env) {
-  if (!email) return false;
-  if (isOwner(email, env)) return true;
-  const allowed = emailList(env.AI_ALLOWED_EMAILS);
-  return allowed.includes('*') || allowed.includes(email);
 }
 
 export function json(data, status = 200, headers = {}) {
@@ -174,4 +158,12 @@ export async function getSession(request, env) {
   } catch {
     return null;
   }
+}
+
+// A value derived from SESSION_SECRET (e.g. the hidden corner's room key). Same input -> same output.
+export async function deriveSecret(label, env) {
+  const secret = sessionSecret(env);
+  if (!secret) throw new Error('SESSION_SECRET is not configured');
+  const sig = await crypto.subtle.sign('HMAC', await hmacKey(secret), enc.encode('mano-derived:' + label));
+  return bytesToB64url(sig);
 }

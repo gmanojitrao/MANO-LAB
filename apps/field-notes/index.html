@@ -1,0 +1,913 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>The Corner</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🌙</text></svg>">
+  <style>
+    :root {
+      --bg: #0f0d12; --panel: #17141c; --panel2: #1f1b26; --line: #2c2635; --text: #f1edf6; --muted: #9b93a8;
+      --accent: #f08a5d; --accent2: #b983ff; --ok: #4ade80; --warn: #facc15; --bad: #f87171;
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); display: flex; flex-direction: column; }
+    button, input, select { font: inherit; color: inherit; }
+    button { cursor: pointer; border: 1px solid var(--line); background: var(--panel2); border-radius: 10px; padding: .5rem .85rem; }
+    button:hover:not(:disabled) { border-color: var(--accent); }
+    button:disabled { opacity: .45; cursor: default; }
+    button.primary { background: linear-gradient(135deg, var(--accent), #e2674a); border-color: transparent; color: #1a0f0a; font-weight: 700; }
+    button.ghost { background: transparent; }
+    button.on { background: rgba(74, 222, 128, .15); border-color: var(--ok); color: var(--ok); }
+    input[type=text], input[type=url] { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: .55rem .8rem; min-width: 0; }
+    input:focus { outline: 2px solid rgba(240, 138, 93, .45); outline-offset: 0; }
+
+    header { display: flex; align-items: center; gap: .75rem; padding: .7rem 1.1rem; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+    header .brand { font-weight: 800; letter-spacing: -.02em; font-size: 1.1rem; display: flex; align-items: center; gap: .45rem; }
+    header .grow { flex: 1; }
+    .pill .av { width: 22px; height: 22px; font-size: .65rem; }
+    .pill { display: inline-flex; align-items: center; gap: .4rem; padding: .25rem .6rem; border-radius: 99px; background: var(--panel2); border: 1px solid var(--line); font-size: .8rem; color: var(--muted); }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; }
+    .dot.live { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+    header a { color: var(--muted); text-decoration: none; font-size: .85rem; }
+
+    .layout { flex: 1; display: grid; grid-template-columns: 230px 1fr; min-height: 0; }
+    aside { border-right: 1px solid var(--line); background: var(--panel); padding: 1rem; overflow-y: auto; }
+    aside h3 { font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 .6rem; }
+    .people { display: grid; gap: .45rem; margin-bottom: 1.2rem; }
+    .person { display: flex; align-items: center; gap: .55rem; font-size: .9rem; }
+    .av { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: .8rem; color: #120d16; flex: none; overflow: hidden; }
+    .av img { width: 100%; height: 100%; object-fit: cover; }
+    .person .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .person .you { color: var(--muted); font-size: .75rem; }
+    .alone { color: var(--muted); font-size: .82rem; line-height: 1.4; }
+
+    .main { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+    nav.tabs { display: flex; gap: .3rem; padding: .6rem .9rem; border-bottom: 1px solid var(--line); overflow-x: auto; }
+    nav.tabs button { border-radius: 99px; background: transparent; border-color: transparent; color: var(--muted); white-space: nowrap; }
+    nav.tabs button.active { background: var(--panel2); border-color: var(--line); color: var(--text); font-weight: 600; }
+    nav.tabs .badge { background: var(--accent); color: #1a0f0a; border-radius: 99px; font-size: .7rem; padding: 0 .4rem; margin-left: .3rem; font-weight: 800; }
+    section.view { display: none; flex: 1; min-height: 0; overflow-y: auto; padding: 1rem 1.1rem; }
+    section.view.active { display: flex; flex-direction: column; }
+
+    /* chat */
+    #view-chat { padding: 0; }
+    .messages { flex: 1; overflow-y: auto; padding: 1rem 1.1rem; display: flex; flex-direction: column; gap: .55rem; }
+    .msg { display: flex; gap: .55rem; max-width: 760px; }
+    .msg .body { background: var(--panel2); border: 1px solid var(--line); border-radius: 4px 14px 14px 14px; padding: .45rem .75rem; min-width: 0; }
+    .msg.me { align-self: flex-end; flex-direction: row-reverse; }
+    .msg.me .body { background: rgba(240, 138, 93, .14); border-color: rgba(240, 138, 93, .35); border-radius: 14px 4px 14px 14px; }
+    .msg .meta { font-size: .72rem; color: var(--muted); margin-bottom: .1rem; }
+    .msg .txt { white-space: pre-wrap; word-wrap: break-word; overflow-wrap: anywhere; }
+    .msg.sys { align-self: center; color: var(--muted); font-size: .8rem; }
+    .composer { display: flex; gap: .5rem; padding: .75rem 1.1rem; border-top: 1px solid var(--line); background: var(--panel); }
+    .composer input { flex: 1; }
+
+    /* watch */
+    .watch-bar { display: flex; gap: .5rem; flex-wrap: wrap; margin-bottom: .75rem; }
+    .watch-bar input { flex: 1; min-width: 220px; }
+    .stage { position: relative; background: #000; border-radius: var(--radius); overflow: hidden; aspect-ratio: 16 / 9; width: 100%; max-height: 68vh; border: 1px solid var(--line); }
+    .stage > div, .stage video, .stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .stage .placeholder { display: grid; place-items: center; text-align: center; color: var(--muted); padding: 1rem; }
+    .float { position: absolute; bottom: 10%; font-size: 2.2rem; animation: rise 2.6s ease-out forwards; pointer-events: none; z-index: 5; }
+    @keyframes rise { from { transform: translateY(0); opacity: 1; } to { transform: translateY(-55vh); opacity: 0; } }
+    .reactions { display: flex; gap: .4rem; margin-top: .65rem; flex-wrap: wrap; align-items: center; }
+    .reactions button { font-size: 1.2rem; padding: .3rem .6rem; }
+    .note { color: var(--muted); font-size: .85rem; }
+    .banner { background: rgba(185, 131, 255, .12); border: 1px solid rgba(185, 131, 255, .35); border-radius: 10px; padding: .6rem .8rem; margin-bottom: .75rem; display: none; gap: .6rem; align-items: center; flex-wrap: wrap; }
+
+    /* games */
+    .game-pick { display: flex; gap: .4rem; flex-wrap: wrap; margin-bottom: 1rem; }
+    .game-pick button.active { border-color: var(--accent); color: var(--accent); }
+    .game { display: none; }
+    .game.active { display: block; }
+    .seats { display: flex; gap: .6rem; flex-wrap: wrap; margin-bottom: .8rem; align-items: center; }
+    .seat { display: flex; align-items: center; gap: .5rem; background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: .4rem .7rem; }
+    .seat.turn { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(240, 138, 93, .25); }
+    .status { font-weight: 700; margin: .4rem 0 .8rem; min-height: 1.4em; }
+    .ttt { display: grid; grid-template-columns: repeat(3, 92px); gap: 8px; }
+    .ttt button { height: 92px; font-size: 2.6rem; font-weight: 800; border-radius: 14px; padding: 0; }
+    .ttt .X { color: var(--accent); } .ttt .O { color: var(--accent2); }
+    .c4 { display: inline-grid; grid-template-columns: repeat(7, 52px); gap: 6px; background: #1d3a8a; padding: 10px; border-radius: 16px; }
+    .c4 button { width: 52px; height: 52px; border-radius: 50%; background: var(--bg); border: none; padding: 0; }
+    .c4 button.R { background: #ef4444; } .c4 button.Y { background: #facc15; }
+    .c4 button.win { box-shadow: 0 0 0 4px #fff inset; }
+    .race-text { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 1.1rem; line-height: 1.7; background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: .9rem 1rem; margin: .6rem 0; user-select: none; }
+    .race-text .done { color: var(--ok); } .race-text .bad { background: rgba(248, 113, 113, .35); } .race-text .cur { border-bottom: 2px solid var(--accent); }
+    .lanes { display: grid; gap: .4rem; margin: .6rem 0; }
+    .lane { display: grid; grid-template-columns: 130px 1fr 80px; gap: .6rem; align-items: center; font-size: .85rem; }
+    .lane .track { height: 10px; background: var(--panel2); border-radius: 99px; overflow: hidden; border: 1px solid var(--line); }
+    .lane .fill { height: 100%; background: linear-gradient(90deg, var(--accent2), var(--accent)); width: 0; transition: width .25s; }
+    #raceInput { width: 100%; font-family: ui-monospace, Consolas, monospace; }
+    .count { font-size: 3rem; font-weight: 900; text-align: center; color: var(--accent); }
+
+    /* draw */
+    .draw-tools { display: flex; gap: .45rem; flex-wrap: wrap; align-items: center; margin-bottom: .7rem; }
+    .swatch { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--line); padding: 0; }
+    .swatch.active { border-color: #fff; transform: scale(1.12); }
+    canvas#board { width: 100%; max-width: 1100px; aspect-ratio: 16 / 10; background: #fffdf8; border-radius: var(--radius); touch-action: none; cursor: crosshair; border: 1px solid var(--line); }
+
+    /* apps */
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: .75rem; }
+    .tile { display: block; background: var(--panel2); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem; color: inherit; text-decoration: none; }
+    .tile:hover { border-color: var(--accent); }
+    .tile .em { font-size: 1.6rem; }
+    .tile b { display: block; margin-top: .3rem; }
+    .tile span { color: var(--muted); font-size: .82rem; }
+    h2 { font-size: 1rem; margin: .2rem 0 .7rem; }
+
+    @media (max-width: 760px) {
+      .layout { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+      aside { border-right: none; border-bottom: 1px solid var(--line); padding: .6rem .9rem; max-height: 120px; }
+      .people { display: flex; flex-wrap: wrap; gap: .4rem .9rem; margin-bottom: .4rem; }
+      .ttt { grid-template-columns: repeat(3, 80px); } .ttt button { height: 80px; }
+      .c4 { grid-template-columns: repeat(7, 38px); gap: 5px; } .c4 button { width: 38px; height: 38px; }
+      .lane { grid-template-columns: 90px 1fr 60px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">🌙 The Corner</div>
+    <span class="pill"><span class="dot" id="netDot"></span><span id="netText">Connecting…</span></span>
+    <div class="grow"></div>
+    <button id="voiceBtn" title="Talk with everyone in the corner">🎙️ Join voice</button>
+    <button id="muteBtn" style="display:none">Mute</button>
+    <span class="pill" id="mePill"></span>
+    <a href="/">← MANO-LAB</a>
+  </header>
+
+  <div class="layout">
+    <aside>
+      <h3>Here now</h3>
+      <div class="people" id="people"></div>
+      <div class="alone" id="alone">You're the only one here right now. Others appear as soon as they open the corner.</div>
+    </aside>
+
+    <div class="main">
+      <nav class="tabs" id="tabs">
+        <button data-tab="chat" class="active">💬 Chat<span class="badge" id="chatBadge" hidden></span></button>
+        <button data-tab="watch">🎬 Watch party</button>
+        <button data-tab="games">🎲 Games</button>
+        <button data-tab="draw">🎨 Draw together</button>
+        <button data-tab="apps">🧰 Apps</button>
+      </nav>
+
+      <!-- CHAT -->
+      <section class="view active" id="view-chat">
+        <div class="messages" id="messages"></div>
+        <form class="composer" id="chatForm">
+          <input type="text" id="chatInput" placeholder="Say something…" maxlength="2000" autocomplete="off">
+          <button class="primary" type="submit">Send</button>
+        </form>
+      </section>
+
+      <!-- WATCH PARTY -->
+      <section class="view" id="view-watch">
+        <div class="banner" id="fileBanner">
+          <span id="fileBannerText"></span>
+          <button id="fileBannerPick">Pick my copy</button>
+        </div>
+        <form class="watch-bar" id="watchForm">
+          <input type="url" id="watchUrl" placeholder="Paste a YouTube link or a direct video link (.mp4, .webm)">
+          <button class="primary" type="submit">Play for everyone</button>
+          <button type="button" id="watchFileBtn" title="Everyone picks their own copy of the same file">📁 Video file</button>
+          <input type="file" id="watchFile" accept="video/*" hidden>
+        </form>
+        <div class="stage" id="stage"><div class="placeholder" id="stageEmpty">Paste a link above. Play, pause and jumps stay in sync for everyone here.</div></div>
+        <div class="reactions">
+          <button data-react="😂">😂</button><button data-react="❤️">❤️</button><button data-react="😮">😮</button>
+          <button data-react="👏">👏</button><button data-react="🔥">🔥</button><button data-react="😭">😭</button>
+          <span class="note" id="watchNote"></span>
+        </div>
+      </section>
+
+      <!-- GAMES -->
+      <section class="view" id="view-games">
+        <div class="game-pick" id="gamePick">
+          <button data-game="ttt" class="active">❌⭕ Tic-tac-toe</button>
+          <button data-game="c4">🔴🟡 Four in a row</button>
+          <button data-game="race">⌨️ Typing race</button>
+        </div>
+
+        <div class="game active" id="game-ttt">
+          <div class="seats" id="tttSeats"></div>
+          <div class="status" id="tttStatus"></div>
+          <div class="ttt" id="tttBoard"></div>
+          <p><button id="tttReset">New game</button></p>
+        </div>
+
+        <div class="game" id="game-c4">
+          <div class="seats" id="c4Seats"></div>
+          <div class="status" id="c4Status"></div>
+          <div class="c4" id="c4Board"></div>
+          <p><button id="c4Reset">New game</button></p>
+        </div>
+
+        <div class="game" id="game-race">
+          <p class="note">Everyone in the corner races on the same text. Anyone can start a race.</p>
+          <button class="primary" id="raceStart">Start a race for everyone</button>
+          <div class="count" id="raceCount"></div>
+          <div class="race-text" id="raceText" hidden></div>
+          <input type="text" id="raceInput" placeholder="Type here when the race starts" autocomplete="off" spellcheck="false" disabled>
+          <div class="lanes" id="raceLanes"></div>
+        </div>
+      </section>
+
+      <!-- DRAW -->
+      <section class="view" id="view-draw">
+        <div class="draw-tools" id="drawTools">
+          <span class="note">Colour</span>
+          <span id="swatches"></span>
+          <span class="note" style="margin-left:.5rem">Size</span>
+          <input type="range" id="brush" min="2" max="40" value="6">
+          <button id="eraser">🧽 Eraser</button>
+          <button id="clearBoard">Clear for everyone</button>
+          <button id="saveBoard">Save picture</button>
+        </div>
+        <canvas id="board" width="1600" height="1000"></canvas>
+      </section>
+
+      <!-- APPS -->
+      <section class="view" id="view-apps">
+        <h2>Your private apps</h2>
+        <div class="grid" id="privateApps" style="margin-bottom:1.4rem"></div>
+        <h2>Arcade & extras</h2>
+        <div class="grid" id="extraApps"></div>
+      </section>
+    </div>
+  </div>
+
+  <script type="module">
+    import { joinRoom } from 'https://cdn.jsdelivr.net/npm/@trystero-p2p/torrent@0.27.0/+esm';
+
+    // ---------- helpers ----------
+    const $ = (id) => document.getElementById(id);
+    const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+    const clampStr = (v, n) => String(v == null ? '' : v).slice(0, n);
+    const COLORS = ['#f08a5d', '#b983ff', '#4ade80', '#38bdf8', '#facc15', '#f472b6', '#fb7185', '#a3e635'];
+    function colorFor(s) { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; }
+    function avatar(p) {
+      const initial = esc((p.name || p.email || '?').trim()[0] || '?').toUpperCase();
+      const img = p.picture && /^https:\/\//.test(p.picture) ? `<img src="${esc(p.picture)}" alt="" referrerpolicy="no-referrer">` : initial;
+      return `<span class="av" style="background:${colorFor(p.email || p.name)}">${img}</span>`;
+    }
+    let audioCtx = null;
+    function chime() {
+      try {
+        audioCtx = audioCtx || new AudioContext();
+        const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+        o.frequency.value = 880; g.gain.setValueAtTime(0.06, audioCtx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.25);
+        o.connect(g).connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + 0.25);
+      } catch {}
+    }
+
+    // ---------- who am I (server says; the page itself is only served to approved accounts) ----------
+    let info;
+    try {
+      const res = await fetch('/api/corner', { credentials: 'same-origin' });
+      if (!res.ok) throw new Error();
+      info = await res.json();
+    } catch {
+      location.replace('/');
+      throw new Error('not allowed');
+    }
+    let localUser = {};
+    try { localUser = JSON.parse(localStorage.getItem('mano_auth_user') || '{}') || {}; } catch {}
+    const me = {
+      email: info.me.email,
+      name: clampStr(localUser.email === info.me.email && localUser.name ? localUser.name : info.me.name, 60),
+      picture: localUser.email === info.me.email ? clampStr(localUser.picture, 500) : '',
+      voice: false,
+    };
+    $('mePill').innerHTML = avatar(me) + esc(me.name);
+
+    // ---------- room ----------
+    const room = joinRoom({ appId: 'mano-lab-corner', password: info.key }, info.room);
+    const peers = {}; // peerId -> { name, email, picture, voice }
+    const act = (name) => room.makeAction(name);
+    const A = { hello: act('hello'), chat: act('chat'), hist: act('hist'), watch: act('watch'), react: act('react'), game: act('game'), race: act('race'), draw: act('draw') };
+
+    function setNet() {
+      const n = Object.keys(peers).length;
+      $('netDot').classList.toggle('live', true);
+      $('netText').textContent = n ? `${n + 1} here` : 'Online · waiting for others';
+      $('alone').style.display = n ? 'none' : '';
+      const list = [{ ...me, self: true }, ...Object.values(peers)];
+      $('people').innerHTML = list.map((p) => `<div class="person">${avatar(p)}<div class="nm">${esc(p.name || p.email)} ${p.voice ? '🎙️' : ''} ${p.self ? '<span class="you">(you)</span>' : ''}</div></div>`).join('');
+      renderSeats();
+    }
+    function onlineEmails() { return new Set([me.email, ...Object.values(peers).map((p) => p.email)]); }
+    function sayHello(target) { A.hello.send({ name: me.name, email: me.email, picture: me.picture, voice: me.voice }, target ? { target } : undefined); }
+
+    room.onPeerJoin(({ peerId }) => {
+      sayHello(peerId);
+      A.hist.send(chatLog.slice(-60), { target: peerId });
+      if (watchState) A.watch.send({ ...watchState, pos: currentPos(), sync: true }, { target: peerId });
+      for (const g of ['ttt', 'c4']) A.game.send({ g, s: games[g] }, { target: peerId });
+      if (strokes.length) A.draw.send({ t: 'all', s: strokes.slice(-6000) }, { target: peerId });
+      if (localStream) room.addStream(localStream, { target: peerId }).catch(() => {});
+    });
+    room.onPeerLeave(({ peerId }) => {
+      const p = peers[peerId];
+      delete peers[peerId];
+      if (audioEls[peerId]) { audioEls[peerId].remove(); delete audioEls[peerId]; }
+      delete raceProgress[peerId];
+      if (p) sysMsg(`${p.name || p.email} left`);
+      setNet(); renderRace();
+    });
+    A.hello.onMessage((d, { peerId }) => {
+      if (!d || typeof d !== 'object') return;
+      const isNew = !peers[peerId];
+      peers[peerId] = { name: clampStr(d.name, 60), email: clampStr(d.email, 254).toLowerCase(), picture: clampStr(d.picture, 500), voice: !!d.voice };
+      if (isNew) { sysMsg(`${peers[peerId].name || peers[peerId].email} joined`); chime(); }
+      setNet();
+    });
+    room.onError && room.onError((e) => console.warn('Corner network:', e && e.code, e && e.message));
+
+    // ---------- tabs ----------
+    let activeTab = 'chat';
+    $('tabs').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-tab]');
+      if (!b) return;
+      activeTab = b.dataset.tab;
+      document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('active', x === b));
+      document.querySelectorAll('section.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + activeTab));
+      if (activeTab === 'chat') { unread = 0; updateBadge(); $('chatInput').focus(); }
+    });
+
+    // ---------- chat ----------
+    const CHAT_KEY = 'corner_chat_v1';
+    let chatLog = [];
+    try { chatLog = JSON.parse(localStorage.getItem(CHAT_KEY) || '[]').slice(-200); } catch {}
+    const seenIds = new Set(chatLog.map((m) => m.id));
+    let unread = 0;
+    function updateBadge() {
+      $('chatBadge').hidden = !unread;
+      $('chatBadge').textContent = unread;
+      document.title = (unread ? `(${unread}) ` : '') + 'The Corner';
+    }
+    function cleanMsg(m) {
+      if (!m || typeof m !== 'object' || !m.id) return null;
+      return { id: clampStr(m.id, 40), text: clampStr(m.text, 2000), at: Number(m.at) || Date.now(), name: clampStr(m.name, 60), email: clampStr(m.email, 254).toLowerCase() };
+    }
+    function msgHtml(m) {
+      const mine = m.email === me.email;
+      const t = new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      return `<div class="msg ${mine ? 'me' : ''}">${avatar(m)}<div class="body"><div class="meta">${esc(mine ? 'You' : m.name || m.email)} · ${t}</div><div class="txt">${esc(m.text)}</div></div></div>`;
+    }
+    function renderChat() {
+      const box = $('messages');
+      box.innerHTML = chatLog.length ? chatLog.map(msgHtml).join('') : '<div class="msg sys">Messages stay on the devices of people in the corner. Nothing is stored on a server.</div>';
+      box.scrollTop = box.scrollHeight;
+    }
+    function addMsg(m, { notify } = {}) {
+      if (!m || seenIds.has(m.id)) return;
+      seenIds.add(m.id);
+      chatLog.push(m);
+      chatLog.sort((a, b) => a.at - b.at);
+      chatLog = chatLog.slice(-200);
+      try { localStorage.setItem(CHAT_KEY, JSON.stringify(chatLog)); } catch {}
+      renderChat();
+      if (notify) {
+        if (activeTab !== 'chat' || document.hidden) { unread++; updateBadge(); }
+        chime();
+      }
+    }
+    function sysMsg(text) {
+      const box = $('messages');
+      box.insertAdjacentHTML('beforeend', `<div class="msg sys">${esc(text)}</div>`);
+      box.scrollTop = box.scrollHeight;
+    }
+    $('chatForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = $('chatInput').value.trim();
+      if (!text) return;
+      const m = { id: uid(), text: text.slice(0, 2000), at: Date.now(), name: me.name, email: me.email, picture: me.picture };
+      $('chatInput').value = '';
+      addMsg(m);
+      A.chat.send(m);
+    });
+    A.chat.onMessage((m, { peerId }) => {
+      const c = cleanMsg(m);
+      if (!c) return;
+      c.picture = (peers[peerId] && peers[peerId].picture) || '';
+      addMsg(c, { notify: true });
+    });
+    A.hist.onMessage((list, { peerId }) => {
+      if (!Array.isArray(list)) return;
+      list.slice(-60).forEach((m) => { const c = cleanMsg(m); if (c) addMsg(c); });
+    });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && activeTab === 'chat') { unread = 0; updateBadge(); } });
+    renderChat();
+
+    // ---------- voice ----------
+    let localStream = null;
+    const audioEls = {};
+    room.onPeerStream((stream, { peerId }) => {
+      let el = audioEls[peerId];
+      if (!el) { el = document.createElement('audio'); el.autoplay = true; el.playsInline = true; document.body.appendChild(el); audioEls[peerId] = el; }
+      el.srcObject = stream;
+      el.play().catch(() => sysMsg('Click anywhere to hear voice chat'));
+    });
+    document.addEventListener('click', () => Object.values(audioEls).forEach((el) => el.paused && el.play().catch(() => {})));
+    $('voiceBtn').addEventListener('click', async () => {
+      if (localStream) {
+        room.removeStream(localStream);
+        localStream.getTracks().forEach((t) => t.stop());
+        localStream = null;
+        me.voice = false;
+        $('voiceBtn').textContent = '🎙️ Join voice'; $('voiceBtn').classList.remove('on'); $('muteBtn').style.display = 'none';
+      } else {
+        try {
+          localStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+        } catch {
+          sysMsg('Microphone not allowed. Allow it in the browser to talk.');
+          return;
+        }
+        await room.addStream(localStream).catch(() => {});
+        me.voice = true;
+        $('voiceBtn').textContent = '🎙️ Leave voice'; $('voiceBtn').classList.add('on');
+        $('muteBtn').style.display = ''; $('muteBtn').textContent = 'Mute';
+      }
+      sayHello(); setNet();
+    });
+    $('muteBtn').addEventListener('click', () => {
+      if (!localStream) return;
+      const track = localStream.getAudioTracks()[0];
+      track.enabled = !track.enabled;
+      $('muteBtn').textContent = track.enabled ? 'Mute' : 'Unmute';
+      $('muteBtn').classList.toggle('on', !track.enabled);
+    });
+
+    // ---------- watch party ----------
+    // state: { kind: 'yt'|'url'|'file', src, name, playing, pos, v, by }
+    let watchState = null;
+    let player = null;          // { kind, play(), pause(), seek(t), time(), destroy() }
+    let applyingUntil = 0;      // ignore our own player events caused by applying a remote change
+    let ytReady = null;
+    function loadYT() {
+      if (ytReady) return ytReady;
+      ytReady = new Promise((resolve) => {
+        window.onYouTubeIframeAPIReady = () => resolve(window.YT);
+        const s = document.createElement('script');
+        s.src = 'https://www.youtube.com/iframe_api';
+        document.head.appendChild(s);
+      });
+      return ytReady;
+    }
+    function youtubeId(url) {
+      try {
+        const u = new URL(url);
+        const host = u.hostname.replace(/^www\.|^m\./, '');
+        if (host === 'youtu.be') return u.pathname.slice(1, 12);
+        if (host.endsWith('youtube.com') || host === 'youtube-nocookie.com') {
+          if (u.searchParams.get('v')) return u.searchParams.get('v').slice(0, 11);
+          const m = u.pathname.match(/\/(embed|shorts|live|v)\/([\w-]{11})/);
+          if (m) return m[2];
+        }
+      } catch {}
+      return /^[\w-]{11}$/.test(url) ? url : null;
+    }
+    function currentPos() { try { return player ? player.time() : (watchState ? watchState.pos : 0); } catch { return 0; } }
+    function nextVersion() { return (watchState ? watchState.v : 0) + 1; }
+    function broadcastWatch(patch) {
+      if (!watchState) return;
+      watchState = { ...watchState, ...patch, v: nextVersion(), by: me.email };
+      A.watch.send({ ...watchState, pos: currentPos() });
+    }
+    function localFileFor(name) { return localFiles[name]; }
+    const localFiles = {};
+
+    function clearStage() {
+      if (player) { try { player.destroy(); } catch {} player = null; }
+      $('stage').innerHTML = '';
+    }
+    async function mountPlayer(state) {
+      clearStage();
+      $('fileBanner').style.display = 'none';
+      const stage = $('stage');
+      if (state.kind === 'yt') {
+        const holder = document.createElement('div');
+        holder.id = 'ytHolder';
+        stage.appendChild(holder);
+        const YT = await loadYT();
+        await new Promise((resolve) => {
+          const yt = new YT.Player('ytHolder', {
+            videoId: state.src,
+            playerVars: { playsinline: 1, rel: 0, modestbranding: 1 },
+            events: {
+              onReady: () => resolve(),
+              onStateChange: (e) => {
+                if (Date.now() < applyingUntil) return;
+                if (e.data === YT.PlayerState.PLAYING) broadcastWatch({ playing: true });
+                else if (e.data === YT.PlayerState.PAUSED) broadcastWatch({ playing: false });
+              },
+            },
+          });
+          player = {
+            kind: 'yt',
+            play: () => yt.playVideo(), pause: () => yt.pauseVideo(),
+            seek: (t) => yt.seekTo(t, true), time: () => yt.getCurrentTime() || 0,
+            destroy: () => yt.destroy(),
+          };
+        });
+      } else {
+        const src = state.kind === 'file' ? localFileFor(state.name) : state.src;
+        if (!src) {
+          stage.innerHTML = `<div class="placeholder">${esc(byName(state.by))} is playing a video file: <b>${esc(state.name)}</b>.<br>Pick your own copy of the same file to join in.</div>`;
+          $('fileBannerText').textContent = `Playing "${state.name}". Pick your copy of the same file.`;
+          $('fileBanner').style.display = 'flex';
+          return;
+        }
+        const v = document.createElement('video');
+        v.controls = true; v.playsInline = true; v.src = src;
+        stage.appendChild(v);
+        const send = (playing) => { if (Date.now() >= applyingUntil) broadcastWatch({ playing }); };
+        v.addEventListener('play', () => send(true));
+        v.addEventListener('pause', () => send(false));
+        v.addEventListener('seeked', () => { if (Date.now() >= applyingUntil) broadcastWatch({ playing: !v.paused }); });
+        await new Promise((r) => { if (v.readyState >= 1) r(); else v.addEventListener('loadedmetadata', r, { once: true }); setTimeout(r, 4000); });
+        player = { kind: 'video', play: () => v.play().catch(() => {}), pause: () => v.pause(), seek: (t) => { v.currentTime = t; }, time: () => v.currentTime || 0, destroy: () => { v.pause(); v.removeAttribute('src'); v.load(); } };
+      }
+    }
+    function byName(email) {
+      if (email === me.email) return 'You';
+      const p = Object.values(peers).find((x) => x.email === email);
+      return (p && p.name) || email || 'Someone';
+    }
+    function applyPlayback(state, drift = 0.4) {
+      if (!player) return;
+      applyingUntil = Date.now() + 1500;
+      const target = state.pos + (state.playing ? 0.25 : 0);
+      if (Math.abs(currentPos() - target) > drift) player.seek(target);
+      if (state.playing) player.play(); else player.pause();
+    }
+    async function setWatch(state, { fromRemote } = {}) {
+      const changedMedia = !watchState || watchState.kind !== state.kind || watchState.src !== state.src || watchState.name !== state.name;
+      watchState = state;
+      $('watchNote').textContent = `${byName(state.by)} ${state.playing ? 'pressed play' : 'paused'} · ${state.name || ''}`;
+      if (changedMedia) { await mountPlayer(state); }
+      applyPlayback(state, changedMedia ? 0.2 : 1.2);
+    }
+    A.watch.onMessage((d) => {
+      if (!d || typeof d !== 'object' || !['yt', 'url', 'file'].includes(d.kind)) return;
+      const s = { kind: d.kind, src: clampStr(d.src, 1000), name: clampStr(d.name, 200), playing: !!d.playing, pos: Math.max(0, Number(d.pos) || 0), v: Number(d.v) || 0, by: clampStr(d.by, 254) };
+      if (s.kind === 'url' && !/^https:\/\//.test(s.src)) return;
+      if (s.kind === 'yt' && !/^[\w-]{11}$/.test(s.src)) return;
+      if (watchState && s.v < watchState.v && !d.sync) return;
+      if (d.beat && watchState) { // heartbeat: only correct drift
+        if (watchState.src === s.src) { watchState.playing = s.playing; applyPlayback(s, 1.5); }
+        return;
+      }
+      setWatch(s, { fromRemote: true });
+    });
+    // the person who last pressed play keeps everyone in step
+    setInterval(() => {
+      if (watchState && player && watchState.by === me.email && Object.keys(peers).length) {
+        A.watch.send({ ...watchState, pos: currentPos(), beat: true });
+      }
+    }, 4000);
+    $('watchForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const url = $('watchUrl').value.trim();
+      if (!url) return;
+      const id = youtubeId(url);
+      let s;
+      if (id) s = { kind: 'yt', src: id, name: 'YouTube video' };
+      else if (/^https:\/\//.test(url)) s = { kind: 'url', src: url, name: decodeURIComponent(url.split('/').pop().split('?')[0]).slice(0, 120) || 'Video' };
+      else { $('watchNote').textContent = 'Paste a YouTube link or an https:// video link.'; return; }
+      $('watchUrl').value = '';
+      const state = { ...s, playing: true, pos: 0, v: nextVersion(), by: me.email };
+      setWatch(state).then(() => A.watch.send({ ...state, pos: 0 }));
+    });
+    $('watchFileBtn').addEventListener('click', () => $('watchFile').click());
+    $('fileBannerPick').addEventListener('click', () => $('watchFile').click());
+    $('watchFile').addEventListener('change', async () => {
+      const f = $('watchFile').files[0];
+      $('watchFile').value = '';
+      if (!f) return;
+      localFiles[f.name] = URL.createObjectURL(f);
+      if (watchState && watchState.kind === 'file' && watchState.name === f.name) {
+        await mountPlayer(watchState); applyPlayback(watchState, 0.2);
+        return;
+      }
+      if (watchState && watchState.kind === 'file' && watchState.name !== f.name && !confirm(`Others are watching "${watchState.name}". Start "${f.name}" for everyone instead?`)) return;
+      const state = { kind: 'file', src: '', name: f.name.slice(0, 200), playing: false, pos: 0, v: nextVersion(), by: me.email };
+      await setWatch(state);
+      A.watch.send(state);
+    });
+    function floatEmoji(em) {
+      const el = document.createElement('div');
+      el.className = 'float'; el.textContent = em; el.style.left = (10 + Math.random() * 80) + '%';
+      $('stage').appendChild(el);
+      setTimeout(() => el.remove(), 2700);
+    }
+    document.querySelector('.reactions').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-react]');
+      if (!b) return;
+      floatEmoji(b.dataset.react);
+      A.react.send(b.dataset.react);
+    });
+    const REACTS = new Set(['😂', '❤️', '😮', '👏', '🔥', '😭']);
+    A.react.onMessage((em) => { if (REACTS.has(em)) floatEmoji(em); });
+
+    // ---------- turn-based games (shared state, newest version wins) ----------
+    const games = {
+      ttt: { board: Array(9).fill(''), seats: { X: null, O: null }, turn: 'X', winner: '', line: [], v: 0, first: 'X' },
+      c4: { board: Array(42).fill(''), seats: { R: null, Y: null }, turn: 'R', winner: '', line: [], v: 0, first: 'R' },
+    };
+    const GAME_META = {
+      ttt: { marks: ['X', 'O'], label: { X: '❌', O: '⭕' }, size: 9 },
+      c4: { marks: ['R', 'Y'], label: { R: '🔴', Y: '🟡' }, size: 42 },
+    };
+    function validGame(g, s) {
+      const m = GAME_META[g];
+      if (!m || !s || typeof s !== 'object' || !Array.isArray(s.board) || s.board.length !== m.size) return null;
+      const okMark = (x) => x === '' || m.marks.includes(x);
+      if (!s.board.every(okMark) || !m.marks.includes(s.turn)) return null;
+      const seat = (p) => (p && typeof p === 'object' ? { email: clampStr(p.email, 254).toLowerCase(), name: clampStr(p.name, 60) } : null);
+      return {
+        board: s.board.slice(), seats: { [m.marks[0]]: seat(s.seats && s.seats[m.marks[0]]), [m.marks[1]]: seat(s.seats && s.seats[m.marks[1]]) },
+        turn: s.turn, winner: ['', 'draw', ...m.marks].includes(s.winner) ? s.winner : '', line: Array.isArray(s.line) ? s.line.slice(0, 4).map(Number) : [],
+        v: Number(s.v) || 0, first: m.marks.includes(s.first) ? s.first : m.marks[0], by: clampStr(s.by, 254),
+      };
+    }
+    function pushGame(g, s) {
+      s.v = games[g].v + 1; s.by = me.email;
+      games[g] = s;
+      A.game.send({ g, s });
+      renderGame(g);
+    }
+    A.game.onMessage((d) => {
+      if (!d || !GAME_META[d.g]) return;
+      const s = validGame(d.g, d.s);
+      if (!s) return;
+      const cur = games[d.g];
+      if (s.v > cur.v || (s.v === cur.v && s.by > (cur.by || ''))) { games[d.g] = s; renderGame(d.g); }
+    });
+    function winLines(g) {
+      if (g === 'ttt') return [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+      const L = [];
+      for (let r = 0; r < 6; r++) for (let c = 0; c < 7; c++) {
+        for (const [dr, dc] of [[0,1],[1,0],[1,1],[1,-1]]) {
+          const cells = [0,1,2,3].map((k) => [r + dr * k, c + dc * k]);
+          if (cells.every(([rr, cc]) => rr >= 0 && rr < 6 && cc >= 0 && cc < 7)) L.push(cells.map(([rr, cc]) => rr * 7 + cc));
+        }
+      }
+      return L;
+    }
+    const LINES = { ttt: winLines('ttt'), c4: winLines('c4') };
+    function judge(g, s) {
+      for (const line of LINES[g]) {
+        const a = s.board[line[0]];
+        if (a && line.every((i) => s.board[i] === a)) { s.winner = a; s.line = line; return; }
+      }
+      if (s.board.every(Boolean)) s.winner = 'draw';
+    }
+    function mySeat(g) {
+      const s = games[g];
+      return GAME_META[g].marks.find((m) => s.seats[m] && s.seats[m].email === me.email) || '';
+    }
+    function play(g, cell) {
+      const s = structuredClone(games[g]);
+      const mark = mySeat(g);
+      if (!mark || s.winner || s.turn !== mark) return;
+      if (g === 'c4') {
+        const col = cell % 7;
+        let row = -1;
+        for (let r = 5; r >= 0; r--) if (!s.board[r * 7 + col]) { row = r; break; }
+        if (row < 0) return;
+        cell = row * 7 + col;
+      } else if (s.board[cell]) return;
+      s.board[cell] = mark;
+      judge(g, s);
+      if (!s.winner) s.turn = GAME_META[g].marks.find((m) => m !== mark);
+      pushGame(g, s);
+    }
+    function sit(g, mark) {
+      const s = structuredClone(games[g]);
+      const holder = s.seats[mark];
+      if (holder && holder.email !== me.email && onlineEmails().has(holder.email)) return;
+      for (const m of GAME_META[g].marks) if (s.seats[m] && s.seats[m].email === me.email) s.seats[m] = null;
+      s.seats[mark] = { email: me.email, name: me.name };
+      pushGame(g, s);
+    }
+    function leaveSeat(g) {
+      const s = structuredClone(games[g]);
+      for (const m of GAME_META[g].marks) if (s.seats[m] && s.seats[m].email === me.email) s.seats[m] = null;
+      pushGame(g, s);
+    }
+    function resetGame(g) {
+      const m = GAME_META[g].marks;
+      const s = structuredClone(games[g]);
+      s.first = s.first === m[0] ? m[1] : m[0];
+      s.board = Array(GAME_META[g].size).fill(''); s.turn = s.first; s.winner = ''; s.line = [];
+      pushGame(g, s);
+    }
+    function renderSeatsFor(g) {
+      const s = games[g], meta = GAME_META[g], online = onlineEmails();
+      const mine = mySeat(g);
+      $(g + 'Seats').innerHTML = meta.marks.map((m) => {
+        const p = s.seats[m];
+        const here = p && online.has(p.email);
+        const who = p ? `${esc(p.email === me.email ? 'You' : p.name || p.email)}${here ? '' : ' <span class="note">(away)</span>'}` : '<span class="note">empty seat</span>';
+        const btn = !p || !here ? `<button data-sit="${g}:${m}">Sit here</button>` : (p.email === me.email ? `<button data-leave="${g}">Stand up</button>` : '');
+        return `<div class="seat ${!s.winner && s.turn === m ? 'turn' : ''}">${meta.label[m]} ${who} ${btn}</div>`;
+      }).join('') + (mine ? '' : '<span class="note">Take a seat to play. Everyone else can watch.</span>');
+      const turnP = s.seats[s.turn];
+      let status;
+      if (s.winner === 'draw') status = "It's a draw!";
+      else if (s.winner) status = `${meta.label[s.winner]} ${esc(s.seats[s.winner] ? (s.seats[s.winner].email === me.email ? 'You win! 🎉' : (s.seats[s.winner].name || '') + ' wins!') : 'wins!')}`;
+      else if (!s.seats[meta.marks[0]] || !s.seats[meta.marks[1]]) status = 'Waiting for two players…';
+      else status = turnP && turnP.email === me.email ? 'Your turn' : `${meta.label[s.turn]} ${esc(turnP ? turnP.name : '')}'s turn`;
+      $(g + 'Status').innerHTML = status;
+    }
+    function renderSeats() { renderSeatsFor('ttt'); renderSeatsFor('c4'); }
+    function renderGame(g) {
+      const s = games[g];
+      const canPlay = mySeat(g) && !s.winner && s.turn === mySeat(g) && s.seats[GAME_META[g].marks[0]] && s.seats[GAME_META[g].marks[1]];
+      if (g === 'ttt') {
+        $('tttBoard').innerHTML = s.board.map((v, i) => `<button data-cell="ttt:${i}" class="${v}" ${!canPlay || v ? 'disabled' : ''} style="${s.line.includes(i) ? 'border-color:var(--ok)' : ''}">${v === 'X' ? '✕' : v === 'O' ? '◯' : ''}</button>`).join('');
+      } else {
+        $('c4Board').innerHTML = s.board.map((v, i) => `<button data-cell="c4:${i}" class="${v} ${s.line.includes(i) ? 'win' : ''}" ${!canPlay ? 'disabled' : ''} aria-label="column ${(i % 7) + 1}"></button>`).join('');
+      }
+      renderSeatsFor(g);
+    }
+    document.getElementById('view-games').addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.game) {
+        document.querySelectorAll('#gamePick button').forEach((x) => x.classList.toggle('active', x === b));
+        document.querySelectorAll('.game').forEach((x) => x.classList.toggle('active', x.id === 'game-' + b.dataset.game));
+      } else if (b.dataset.cell) { const [g, i] = b.dataset.cell.split(':'); play(g, Number(i)); }
+      else if (b.dataset.sit) { const [g, m] = b.dataset.sit.split(':'); sit(g, m); }
+      else if (b.dataset.leave) leaveSeat(b.dataset.leave);
+      else if (b.id === 'tttReset') resetGame('ttt');
+      else if (b.id === 'c4Reset') resetGame('c4');
+    });
+    renderGame('ttt'); renderGame('c4');
+
+    // ---------- typing race ----------
+    const PASSAGES = [
+      'The quiet river carried the last light of the evening past the old stone bridge, where two friends sat counting the boats.',
+      'Good coffee, a clear morning and a long list of small things to finish: that is how most good days begin.',
+      'Every map is a story about where someone has been and where they hoped to go next.',
+      'The market smelled of rain, cardamom and fresh bread, and everyone seemed to be in a hurry to go nowhere in particular.',
+      'Practice does not make perfect; it makes the hard parts a little easier every single time you return to them.',
+      'Somewhere above the clouds a small plane hummed along, carrying letters, seeds and one very confused cat.',
+      'A good game is never really about winning; it is about the moment everyone laughs at the same time.',
+    ];
+    let race = null; // { id, text, startAt, typedOk, done, startedTyping }
+    const raceProgress = {}; // peerId|'me' -> { name, pct, wpm, done, place }
+    function renderRace() {
+      const rows = [['me', { name: me.name + ' (you)', ...(raceProgress.me || { pct: 0, wpm: 0 }) }], ...Object.entries(raceProgress).filter(([k]) => k !== 'me').map(([k, v]) => [k, { ...v, name: (peers[k] && peers[k].name) || v.name }])];
+      $('raceLanes').innerHTML = race ? rows.map(([, p]) => `<div class="lane"><span>${esc(p.name)}</span><div class="track"><div class="fill" style="width:${Math.min(100, p.pct || 0)}%"></div></div><span>${p.done ? '🏁 ' : ''}${Math.round(p.wpm || 0)} wpm</span></div>`).join('') : '';
+    }
+    function renderRaceText() {
+      if (!race) return;
+      const typed = $('raceInput').value;
+      let ok = 0;
+      while (ok < typed.length && typed[ok] === race.text[ok]) ok++;
+      const bad = typed.length - ok;
+      $('raceText').innerHTML = `<span class="done">${esc(race.text.slice(0, ok))}</span><span class="bad">${esc(race.text.slice(ok, ok + bad))}</span><span class="cur">${esc(race.text.slice(ok + bad, ok + bad + 1))}</span>${esc(race.text.slice(ok + bad + 1))}`;
+      return ok;
+    }
+    function beginRace(id, text, delayMs) {
+      race = { id, text, startAt: Date.now() + delayMs, done: false };
+      for (const k of Object.keys(raceProgress)) delete raceProgress[k];
+      raceProgress.me = { pct: 0, wpm: 0 };
+      $('raceText').hidden = false; $('raceInput').value = ''; $('raceInput').disabled = true;
+      renderRaceText(); renderRace();
+      const tick = () => {
+        if (!race || race.id !== id) return;
+        const left = race.startAt - Date.now();
+        if (left > 0) { $('raceCount').textContent = Math.ceil(left / 1000); setTimeout(tick, 100); return; }
+        $('raceCount').textContent = 'Go!';
+        setTimeout(() => { if (race && race.id === id) $('raceCount').textContent = ''; }, 800);
+        $('raceInput').disabled = false; $('raceInput').focus();
+      };
+      tick();
+      if (activeTab !== 'games') sysMsg('A typing race is starting in Games ⌨️');
+    }
+    $('raceStart').addEventListener('click', () => {
+      const id = uid();
+      const text = PASSAGES[Math.floor(Math.random() * PASSAGES.length)];
+      A.race.send({ t: 'start', id, text, delay: 4000 });
+      beginRace(id, text, 4000);
+    });
+    $('raceInput').addEventListener('input', () => {
+      if (!race || race.done) return;
+      const ok = renderRaceText();
+      const mins = Math.max(1 / 60, (Date.now() - race.startAt) / 60000);
+      const wpm = ok / 5 / mins;
+      const pct = (ok / race.text.length) * 100;
+      const done = ok === race.text.length;
+      raceProgress.me = { pct, wpm, done };
+      if (done) { race.done = true; $('raceInput').disabled = true; $('raceCount').textContent = `🏁 ${Math.round(wpm)} wpm`; }
+      A.race.send({ t: 'p', id: race.id, pct, wpm, done });
+      renderRace();
+    });
+    A.race.onMessage((d, { peerId }) => {
+      if (!d || typeof d !== 'object') return;
+      if (d.t === 'start' && typeof d.text === 'string' && d.text.length < 400) beginRace(clampStr(d.id, 40), d.text, Math.min(8000, Math.max(1000, Number(d.delay) || 4000)));
+      else if (d.t === 'p' && race && d.id === race.id) {
+        raceProgress[peerId] = { name: (peers[peerId] && peers[peerId].name) || 'Friend', pct: Math.min(100, Number(d.pct) || 0), wpm: Math.min(400, Number(d.wpm) || 0), done: !!d.done };
+        renderRace();
+      }
+    });
+
+    // ---------- draw together ----------
+    const canvas = $('board'), ctx = canvas.getContext('2d');
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    const DRAW_COLORS = ['#1c1917', '#ef4444', '#f97316', '#eab308', '#22c55e', '#0ea5e9', '#8b5cf6', '#ec4899', '#78716c'];
+    let penColor = DRAW_COLORS[0], erasing = false;
+    $('swatches').innerHTML = DRAW_COLORS.map((c, i) => `<button class="swatch ${i ? '' : 'active'}" data-color="${c}" style="background:${c}" aria-label="colour ${c}"></button>`).join(' ');
+    $('drawTools').addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.color) {
+        penColor = b.dataset.color; erasing = false; $('eraser').classList.remove('on');
+        document.querySelectorAll('.swatch').forEach((x) => x.classList.toggle('active', x === b));
+      } else if (b.id === 'eraser') { erasing = !erasing; b.classList.toggle('on', erasing); }
+      else if (b.id === 'clearBoard') { if (confirm('Clear the drawing for everyone?')) { clearBoard(); A.draw.send({ t: 'clear' }); } }
+      else if (b.id === 'saveBoard') {
+        const a = document.createElement('a');
+        a.download = 'corner-drawing.png'; a.href = canvas.toDataURL('image/png'); a.click();
+      }
+    });
+    let strokes = []; // [x0,y0,x1,y1,color,width] in canvas units
+    function drawSeg(s) {
+      const [x0, y0, x1, y1, c, w] = s;
+      ctx.strokeStyle = c === 'erase' ? '#fffdf8' : c; ctx.lineWidth = w;
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    }
+    function clearBoard() { strokes = []; ctx.fillStyle = '#fffdf8'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+    clearBoard();
+    const validSeg = (s) => Array.isArray(s) && s.length === 6 && s.slice(0, 4).every((n) => Number.isFinite(n) && n >= -50 && n <= 1650) && (s[4] === 'erase' || /^#[0-9a-f]{6}$/i.test(s[4])) && Number(s[5]) > 0 && Number(s[5]) <= 80;
+    let outbox = [], last = null;
+    function canvasPoint(e) {
+      const r = canvas.getBoundingClientRect();
+      return [Math.round((e.clientX - r.left) * canvas.width / r.width), Math.round((e.clientY - r.top) * canvas.height / r.height)];
+    }
+    canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); last = canvasPoint(e); });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!last) return;
+      const p = canvasPoint(e);
+      const w = Number($('brush').value) * (erasing ? 3 : 1);
+      const seg = [last[0], last[1], p[0], p[1], erasing ? 'erase' : penColor, w];
+      drawSeg(seg); strokes.push(seg); outbox.push(seg); last = p;
+    });
+    const endStroke = () => { last = null; };
+    canvas.addEventListener('pointerup', endStroke); canvas.addEventListener('pointercancel', endStroke);
+    setInterval(() => { if (outbox.length) { A.draw.send({ t: 'segs', s: outbox }); outbox = []; } }, 60);
+    A.draw.onMessage((d) => {
+      if (!d || typeof d !== 'object') return;
+      if (d.t === 'clear') { clearBoard(); return; }
+      if ((d.t === 'segs' || d.t === 'all') && Array.isArray(d.s)) {
+        if (d.t === 'all' && strokes.length) return; // we already have a drawing
+        d.s.slice(0, 8000).forEach((s) => { if (validSeg(s)) { drawSeg(s); strokes.push(s); } });
+        if (strokes.length > 20000) strokes = strokes.slice(-20000);
+      }
+    });
+
+    setNet();
+
+    // ---------- apps ----------
+    const PRIVATE = {
+      doclens: { em: '📖', name: 'DocLens', desc: 'Private document reader with read-aloud', url: '/apps/dossier-reader/' },
+      slides: { em: '📽️', name: 'SlideCraft', desc: 'Slide studio', url: '/apps/slide-deck/' },
+      story: { em: '🎬', name: 'Visual Story Studio', desc: 'Animated story maker (in development)', url: '/apps/visual-story-generator/' },
+    };
+    const EXTRAS = [
+      { em: '🏎️', name: 'Turbo Typist', desc: 'Solo speed typing', url: '/apps/turbo-typist/' },
+      { em: '🐍', name: 'Snake', desc: 'Classic arcade', url: '/apps/snake/' },
+      { em: '🧱', name: 'Brick Breaker', desc: 'Paddle and ball', url: '/apps/breakout/' },
+      { em: '🔢', name: '2048', desc: 'Sliding number puzzle', url: '/apps/game-2048/' },
+      { em: '🐦', name: 'Flappy', desc: 'One-tap flying', url: '/apps/flappy-bird/' },
+      { em: '🎧', name: 'Focus Ambient', desc: 'Soundscapes and a focus timer', url: '/apps/focus-ambient/' },
+      { em: '🌌', name: 'The Unborn Realm', desc: 'Synthetic universe', url: '/apps/unborn-realm/' },
+      { em: '🏛️', name: 'Axioma', desc: 'Virtual civilization', url: '/apps/axioma/' },
+    ];
+    const tile = (a) => `<a class="tile" href="${a.url}"><span class="em">${a.em}</span><b>${esc(a.name)}</b><span>${esc(a.desc)}</span></a>`;
+    try {
+      const s = await fetch('/api/session', { credentials: 'same-origin' }).then((r) => r.json());
+      const mine = s.owner ? Object.keys(PRIVATE) : (s.apps || []);
+      $('privateApps').innerHTML = mine.map((k) => PRIVATE[k] && tile(PRIVATE[k])).join('')
+        + (s.owner ? tile({ em: '🛡️', name: 'Access control', desc: 'Choose who gets what', url: '/console/' }) : '')
+        || '<span class="note">None yet. The owner can switch some on for you.</span>';
+    } catch {
+      $('privateApps').innerHTML = '<span class="note">Could not load.</span>';
+    }
+    $('extraApps').innerHTML = EXTRAS.map(tile).join('');
+
+    window.addEventListener('beforeunload', () => { try { room.leave(); } catch {} });
+  </script>
+</body>
+</html>

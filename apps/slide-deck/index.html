@@ -1805,7 +1805,7 @@ ${text.slice(0, 12000)}`;
       const denied = document.getElementById('gate-denied-box');
       const emailText = document.getElementById('gate-email-text');
 
-      if (user && window.ManoAuth && ManoAuth.isAdmin(user)) {
+      if (user && window.ManoAuth && ManoAuth.canOpen('slides')) {
         if (gate) gate.style.display = 'none';
         if (root) root.style.display = 'flex';
       } else {

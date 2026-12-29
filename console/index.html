@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Access control — MANO-LAB</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🛡️</text></svg>">
+  <style>
+    :root {
+      --bg: #f7f5f0; --card: #fff; --line: #e7e2d9; --text: #1c1917; --muted: #78716c;
+      --accent: #c25e38; --accent-soft: #fbeee7; --ok: #15803d; --ok-soft: #e8f6ec; --bad: #b91c1c; --bad-soft: #fdecec;
+      --radius: 14px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #14110f; --card: #1d1916; --line: #342d27; --text: #f3efe9; --muted: #a8a29e;
+        --accent-soft: #3a2219; --ok-soft: #13291b; --bad-soft: #351717; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 1.5rem; border-bottom: 1px solid var(--line); background: var(--card); position: sticky; top: 0; z-index: 5; }
+    header a { color: var(--muted); text-decoration: none; font-size: .9rem; }
+    h1 { font-size: 1.15rem; margin: 0; display: flex; align-items: center; gap: .5rem; }
+    main { max-width: 1040px; margin: 0 auto; padding: 1.5rem; display: grid; gap: 1.25rem; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.25rem; }
+    .card h2 { font-size: 1rem; margin: 0 0 .25rem; }
+    .hint { color: var(--muted); font-size: .85rem; margin: 0 0 1rem; }
+    .row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+    input[type=email], input[type=text], input[type=search] { flex: 1; min-width: 220px; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; }
+    button { font: inherit; cursor: pointer; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); padding: .55rem .9rem; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    button.small { padding: .3rem .6rem; font-size: .8rem; }
+    button.danger { color: var(--bad); }
+    button:disabled { opacity: .5; cursor: default; }
+    .switch { display: inline-flex; align-items: center; gap: .55rem; cursor: pointer; user-select: none; }
+    .switch input { display: none; }
+    .switch .track { width: 38px; height: 22px; border-radius: 99px; background: var(--line); position: relative; transition: background .15s; flex: none; }
+    .switch .track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; box-shadow: 0 1px 2px rgba(0,0,0,.25); }
+    .switch input:checked + .track { background: var(--ok); }
+    .switch input:checked + .track::after { transform: translateX(16px); }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: .65rem .5rem; border-top: 1px solid var(--line); vertical-align: middle; }
+    th { font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); border-top: none; font-weight: 600; }
+    td.c, th.c { text-align: center; }
+    .person { display: flex; align-items: center; gap: .6rem; min-width: 210px; }
+    .person img, .person .ph { width: 32px; height: 32px; border-radius: 50%; flex: none; background: var(--accent-soft); display: grid; place-items: center; font-weight: 700; color: var(--accent); }
+    .person .nm { font-weight: 600; }
+    .person .em { color: var(--muted); font-size: .8rem; word-break: break-all; }
+    .tag { display: inline-block; font-size: .7rem; padding: .1rem .45rem; border-radius: 99px; background: var(--accent-soft); color: var(--accent); font-weight: 600; margin-left: .3rem; }
+    .tag.bad { background: var(--bad-soft); color: var(--bad); }
+    .tag.ok { background: var(--ok-soft); color: var(--ok); }
+    .tri { font: inherit; font-size: .8rem; padding: .25rem .4rem; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+    .scroll { overflow-x: auto; }
+    .empty { color: var(--muted); font-size: .9rem; padding: .75rem 0; }
+    .toast { position: fixed; bottom: 1.25rem; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: .6rem 1rem; border-radius: 10px; font-size: .9rem; opacity: 0; transition: opacity .2s; pointer-events: none; }
+    .toast.show { opacity: 1; }
+    .legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .5rem .9rem; font-size: .85rem; }
+    .legend b { display: block; }
+    .legend span { color: var(--muted); }
+    .door { background: var(--accent-soft); border-radius: 10px; padding: .75rem .9rem; font-size: .9rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🛡️ Access control</h1>
+    <div class="row">
+      <span id="who" class="hint" style="margin:0"></span>
+      <a href="/">← MANO-LAB</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>Everyone who signs in</h2>
+      <p class="hint">Anyone with a Google account can sign in to MANO-LAB and use the public apps. These switches decide the extras.</p>
+      <label class="switch">
+        <input type="checkbox" id="aiForEveryone">
+        <span class="track"></span>
+        <span><b>Built-in AI for every signed-in account</b><br><span class="hint" style="margin:0">Transcription Studio works without their own key. Turn off to allow it only for the people you switch on below.</span></span>
+      </label>
+    </section>
+
+    <section class="card">
+      <h2>Give someone access</h2>
+      <p class="hint">Type their Gmail address. They don't need to have signed in before.</p>
+      <form id="addForm" class="row">
+        <input type="email" id="addEmail" placeholder="friend@gmail.com" required autocomplete="off">
+        <button class="primary" type="submit">Add person</button>
+      </form>
+      <div class="legend" id="legend" style="margin-top:1rem"></div>
+    </section>
+
+    <section class="card">
+      <div class="row" style="justify-content: space-between">
+        <div>
+          <h2>People with access</h2>
+          <p class="hint" style="margin:0">Changes save straight away and reach everyone within about a minute.</p>
+        </div>
+        <input type="search" id="filter" placeholder="Search" style="max-width:240px; min-width:160px; flex:none">
+      </div>
+      <div class="scroll"><table id="people"></table></div>
+    </section>
+
+    <section class="card">
+      <h2>Signed in recently</h2>
+      <p class="hint">Everyone who has signed in with Google. Click <b>Give access</b> to add them above.</p>
+      <div class="scroll"><table id="seen"></table></div>
+    </section>
+
+    <section class="card">
+      <h2>The hidden corner</h2>
+      <div class="door">
+        The corner has no link anywhere. On the MANO-LAB home page, people you switched on click the small
+        <b>● Active Workbench</b> badge next to the logo and they're in. For everyone else it's just a badge, and the corner's
+        address shows "page not found".
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const PERM_ORDER = ['corner', 'ai', 'doclens', 'slides', 'story'];
+    let data = null;
+
+    function esc(v) {
+      return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+    function toast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      clearTimeout(toast.timer);
+      toast.timer = setTimeout(() => t.classList.remove('show'), 2200);
+    }
+    function when(ms) {
+      if (!ms) return '';
+      const d = (Date.now() - ms) / 1000;
+      if (d < 90) return 'just now';
+      if (d < 3600) return Math.round(d / 60) + ' min ago';
+      if (d < 86400) return Math.round(d / 3600) + ' h ago';
+      if (d < 86400 * 30) return Math.round(d / 86400) + ' days ago';
+      return new Date(ms).toLocaleDateString();
+    }
+
+    async function api(body) {
+      const res = await fetch('/api/admin', {
+        method: body ? 'POST' : 'GET',
+        credentials: 'same-origin',
+        headers: body ? { 'content-type': 'application/json' } : {},
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const type = res.headers.get('content-type') || '';
+      const out = type.includes('json') ? await res.json() : null;
+      if (!res.ok) throw new Error((out && out.error && out.error.message) || 'Request failed (' + res.status + ')');
+      return out;
+    }
+
+    function personCell(email) {
+      const seen = data.seen[email] || {};
+      const name = seen.name || '';
+      const pic = seen.picture
+        ? `<img src="${esc(seen.picture)}" alt="" referrerpolicy="no-referrer">`
+        : `<span class="ph">${esc((name || email)[0].toUpperCase())}</span>`;
+      return `<div class="person">${pic}<div><div class="nm">${esc(name || email.split('@')[0])}</div><div class="em">${esc(email)}</div></div></div>`;
+    }
+
+    function render() {
+      document.getElementById('aiForEveryone').checked = !!data.settings.aiForEveryone;
+      document.getElementById('legend').innerHTML = PERM_ORDER.map((k) =>
+        `<div><b>${esc(data.permissions[k].label)}</b><span>${esc(data.permissions[k].help)}</span></div>`).join('');
+
+      const q = document.getElementById('filter').value.trim().toLowerCase();
+      const emails = Object.keys(data.people)
+        .filter((e) => !q || e.includes(q) || String((data.seen[e] || {}).name || '').toLowerCase().includes(q))
+        .sort((a, b) => (data.people[b].updatedAt || 0) - (data.people[a].updatedAt || 0));
+
+      const head = `<tr><th>Person</th>${PERM_ORDER.map((k) => `<th class="c">${esc(data.permissions[k].label)}</th>`).join('')}<th class="c">Blocked</th><th></th></tr>`;
+      const ownerRow = `<tr><td>${personCell(data.owner)}</td>${PERM_ORDER.map(() => '<td class="c"><span class="tag ok">always</span></td>').join('')}<td class="c">—</td><td><span class="tag">owner</span></td></tr>`;
+      const rows = emails.map((email) => {
+        const p = data.people[email];
+        const perms = p.perms || {};
+        const cells = PERM_ORDER.map((k) => {
+          if (k === 'ai') {
+            const v = perms.ai === true ? 'yes' : perms.ai === false ? 'no' : 'default';
+            return `<td class="c"><select class="tri" data-email="${esc(email)}" data-perm="ai" ${p.blocked ? 'disabled' : ''}>
+              <option value="default" ${v === 'default' ? 'selected' : ''}>${data.settings.aiForEveryone ? 'Yes (everyone)' : 'No (default)'}</option>
+              <option value="yes" ${v === 'yes' ? 'selected' : ''}>Yes</option>
+              <option value="no" ${v === 'no' ? 'selected' : ''}>No</option></select></td>`;
+          }
+          return `<td class="c"><label class="switch"><input type="checkbox" data-email="${esc(email)}" data-perm="${k}" ${perms[k] ? 'checked' : ''} ${p.blocked ? 'disabled' : ''}><span class="track"></span></label></td>`;
+        }).join('');
+        return `<tr><td>${personCell(email)}${p.blocked ? '<span class="tag bad">blocked</span>' : ''}</td>${cells}
+          <td class="c"><label class="switch"><input type="checkbox" data-email="${esc(email)}" data-perm="blocked" ${p.blocked ? 'checked' : ''}><span class="track"></span></label></td>
+          <td><button class="small danger" data-remove="${esc(email)}" title="Remove from this list">Remove</button></td></tr>`;
+      }).join('');
+      document.getElementById('people').innerHTML = head + ownerRow + (rows || `<tr><td colspan="8" class="empty">Nobody added yet.</td></tr>`);
+
+      const seenEmails = Object.keys(data.seen)
+        .filter((e) => e !== data.owner && !data.people[e])
+        .sort((a, b) => (data.seen[b].last || 0) - (data.seen[a].last || 0));
+      document.getElementById('seen').innerHTML = seenEmails.length
+        ? `<tr><th>Person</th><th>Last sign-in</th><th></th></tr>` + seenEmails.map((e) =>
+            `<tr><td>${personCell(e)}</td><td>${esc(when(data.seen[e].last))}</td>
+             <td class="row" style="justify-content:flex-end"><button class="small primary" data-add="${esc(e)}">Give access</button>
+             <button class="small" data-forget="${esc(e)}" title="Remove from this list">Hide</button></td></tr>`).join('')
+        : `<tr><td class="empty">No one else has signed in yet (or they're all in the list above).</td></tr>`;
+    }
+
+    function entryFromRow(email) {
+      const p = data.people[email] || { perms: {} };
+      return { perms: { ...(p.perms || {}) }, blocked: !!p.blocked, note: p.note || '' };
+    }
+
+    async function save(email, entry, message) {
+      try {
+        const out = await api({ action: 'set', email, ...entry });
+        data.people = out.people;
+        render();
+        toast(message || 'Saved');
+      } catch (e) {
+        toast(e.message);
+        render();
+      }
+    }
+
+    document.addEventListener('change', async (ev) => {
+      const el = ev.target;
+      if (el.id === 'aiForEveryone') {
+        try {
+          const out = await api({ action: 'settings', settings: { aiForEveryone: el.checked } });
+          data.settings = out.settings;
+          render();
+          toast(el.checked ? 'Built-in AI is on for everyone who signs in' : 'Built-in AI only for people you switch on');
+        } catch (e) { toast(e.message); el.checked = !el.checked; }
+        return;
+      }
+      const email = el.dataset.email, perm = el.dataset.perm;
+      if (!email || !perm) return;
+      const entry = entryFromRow(email);
+      if (perm === 'blocked') entry.blocked = el.checked;
+      else if (perm === 'ai') {
+        if (el.value === 'yes') entry.perms.ai = true;
+        else if (el.value === 'no') entry.perms.ai = false;
+        else delete entry.perms.ai;
+      } else entry.perms[perm] = el.checked;
+      save(email, entry, perm === 'blocked' ? (el.checked ? email + ' is blocked from every extra' : email + ' is unblocked') : 'Saved');
+    });
+
+    document.addEventListener('click', async (ev) => {
+      const b = ev.target.closest('button');
+      if (!b) return;
+      if (b.dataset.add) {
+        save(b.dataset.add, { perms: { corner: true }, blocked: false }, b.dataset.add + ' can now open the hidden corner');
+      } else if (b.dataset.remove) {
+        if (!confirm('Remove ' + b.dataset.remove + ' from the list? They keep only what everyone gets.')) return;
+        try { const out = await api({ action: 'remove', email: b.dataset.remove }); data.people = out.people; render(); toast('Removed'); }
+        catch (e) { toast(e.message); }
+      } else if (b.dataset.forget) {
+        try { await api({ action: 'forget-seen', email: b.dataset.forget }); delete data.seen[b.dataset.forget]; render(); }
+        catch (e) { toast(e.message); }
+      }
+    });
+
+    document.getElementById('addForm').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const input = document.getElementById('addEmail');
+      const email = input.value.trim().toLowerCase();
+      if (!email) return;
+      if (data.people[email]) { toast('Already in the list'); return; }
+      input.value = '';
+      save(email, { perms: { corner: true }, blocked: false }, email + ' added with the hidden corner switched on');
+    });
+    document.getElementById('filter').addEventListener('input', render);
+
+    (async () => {
+      try {
+        data = await api();
+        document.getElementById('who').textContent = 'Signed in as ' + data.owner;
+        render();
+      } catch (e) {
+        document.querySelector('main').innerHTML = `<section class="card"><h2>Could not load</h2><p class="hint">${esc(e.message)}</p></section>`;
+      }
+    })();
+  </script>
+</body>
+</html>

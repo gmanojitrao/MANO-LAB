@@ -1,29 +1,43 @@
 // Runs only for the paths listed in /_routes.json (everything else is served straight from the CDN).
 //  1. Hides files that belong to the local Python engine or the repo, not the public website.
-//  2. Makes the private apps truly private: checked on the server, not just hidden in the page.
-import { getSession, isOwner } from './_lib/auth.js';
+//  2. Private areas are checked on the server. Anyone not allowed gets the normal "page not found",
+//     exactly like a page that does not exist, so nothing reveals that the area is there.
+import { getSession } from './_lib/auth.js';
+import { accessFor } from './_lib/access.js';
 
 const BLOCKED_FILES = new Set([
   '/server.py', '/config.py', '/audio_processor.py', '/batch_orchestrator.py', '/transcription_engine.py',
   '/document_generator.py', '/artisan_organizer.py', '/omniscribe_cli.py', '/requirements.txt',
   '/start_lab.bat', '/start_omniscribe.bat', '/.env.example', '/.gitignore', '/CLAUDE.md', '/README.md',
 ]);
-const BLOCKED_PREFIXES = ['/static/', '/functions/'];
+const BLOCKED_PREFIXES = ['/static/', '/functions/', '/apps/lounge'];
 
-// path prefix -> who may open it (owner always may)
-const PRIVATE_APPS = [
-  { prefix: '/apps/dossier-reader', allowListVar: null },
-  { prefix: '/apps/slide-deck', allowListVar: null },
-  { prefix: '/apps/visual-story-generator', allowListVar: null },
-  { prefix: '/apps/lounge', allowListVar: 'LOUNGE_EMAILS' },
+// path prefix -> permission needed (see functions/_lib/access.js). The owner has every permission.
+const PRIVATE_AREAS = [
+  { prefix: '/console', need: 'owner' },
+  { prefix: '/apps/field-notes', need: 'corner' },
+  { prefix: '/apps/dossier-reader', need: 'doclens' },
+  { prefix: '/apps/slide-deck', need: 'slides' },
+  { prefix: '/apps/visual-story-generator', need: 'story' },
 ];
 
-function listed(env, varName, email) {
-  if (!varName) return false;
-  return String(env[varName] || '')
-    .split(/[\s,;]+/)
-    .map((e) => e.trim().toLowerCase())
-    .includes(email);
+async function notFound(context) {
+  const { request, env } = context;
+  try {
+    if (env.ASSETS) {
+      const page = await env.ASSETS.fetch(new Request(new URL('/404.html', request.url)));
+      const res = page.status >= 300 && page.status < 400 && page.headers.get('location')
+        ? await env.ASSETS.fetch(new Request(new URL(page.headers.get('location'), request.url)))
+        : page;
+      if (res.ok) {
+        return new Response(res.body, {
+          status: 404,
+          headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
+        });
+      }
+    }
+  } catch {}
+  return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain', 'cache-control': 'no-store' } });
 }
 
 export async function onRequest(context) {
@@ -31,23 +45,18 @@ export async function onRequest(context) {
   const path = new URL(request.url).pathname;
 
   if (BLOCKED_FILES.has(path) || BLOCKED_PREFIXES.some((p) => path.startsWith(p))) {
-    return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain' } });
+    return notFound(context);
   }
 
-  const app = PRIVATE_APPS.find((a) => path === a.prefix || path.startsWith(a.prefix + '/'));
-  if (app) {
+  const area = PRIVATE_AREAS.find((a) => path === a.prefix || path.startsWith(a.prefix + '/'));
+  if (area) {
     const session = await getSession(request, env);
-    const email = session && session.email;
-    const allowed = isOwner(email, env) || listed(env, app.allowListVar, email);
-    if (!allowed) {
-      const target = new URL('/', request.url);
-      target.searchParams.set('signin', '1');
-      target.searchParams.set('next', app.prefix + '/');
-      return Response.redirect(target.toString(), 302);
-    }
+    const access = await accessFor(session && session.email, env);
+    if (!access[area.need]) return notFound(context);
     const res = await next();
     const out = new Response(res.body, res);
     out.headers.set('cache-control', 'private, no-store');
+    out.headers.set('x-robots-tag', 'noindex, nofollow');
     return out;
   }
 

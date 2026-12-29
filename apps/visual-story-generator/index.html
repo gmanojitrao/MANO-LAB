@@ -1118,7 +1118,7 @@
       const denied = document.getElementById('gate-denied-box');
       const emailText = document.getElementById('gate-email-text');
 
-      if (user && window.ManoAuth && ManoAuth.isAdmin(user)) {
+      if (user && window.ManoAuth && ManoAuth.canOpen('story')) {
         // SuperAdmin Owner authenticated!
         if (gate) gate.style.display = 'none';
         if (root) root.style.display = 'flex';
