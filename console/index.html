@@ -58,6 +58,9 @@
     .legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .5rem .9rem; font-size: .85rem; }
     .legend b { display: block; }
     .legend span { color: var(--muted); }
+    select.role { font: inherit; font-size: .85rem; padding: .35rem .5rem; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font-weight: 600; }
+    select.role-corner { border-color: var(--ok); background: var(--ok-soft); color: var(--ok); }
+    select.role-blocked { border-color: var(--bad); background: var(--bad-soft); color: var(--bad); }
     .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .6rem; margin: 1rem 0; }
     .stat { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: .7rem .9rem; }
     .stat b { display: block; font-size: 1.5rem; line-height: 1.1; }
@@ -93,8 +96,23 @@
     </section>
 
     <section class="card">
-      <h2>Give someone access</h2>
-      <p class="hint">Type their Gmail address. They don't need to have signed in before.</p>
+      <div class="row" style="justify-content: space-between">
+        <div>
+          <h2>Everyone on MANO-LAB</h2>
+          <p class="hint" style="margin:0">Every Google account that has signed in. Choose for each person:
+            <b>👤 Visitor</b> = public apps only, never sees the corner ·
+            <b>🌙 Corner member</b> = can open the hidden corner ·
+            <b>⛔ Blocked</b> = no extras at all. Your own visits aren't counted.</p>
+        </div>
+        <button id="refresh">↻ Refresh</button>
+      </div>
+      <div class="stats" id="stats"></div>
+      <div class="scroll"><table id="seen"></table></div>
+    </section>
+
+    <section class="card">
+      <h2>Add someone who hasn't signed in yet</h2>
+      <p class="hint">Type their Gmail address to make them a corner member before they ever visit.</p>
       <form id="addForm" class="row">
         <input type="email" id="addEmail" placeholder="friend@gmail.com" required autocomplete="off">
         <button class="primary" type="submit">Add person</button>
@@ -105,24 +123,12 @@
     <section class="card">
       <div class="row" style="justify-content: space-between">
         <div>
-          <h2>People with access</h2>
+          <h2>Detailed access</h2>
           <p class="hint" style="margin:0">Changes save straight away and reach everyone within about a minute.</p>
         </div>
         <input type="search" id="filter" placeholder="Search name or email" style="max-width:240px; min-width:160px; flex:none">
       </div>
       <div class="scroll"><table id="people"></table></div>
-    </section>
-
-    <section class="card">
-      <div class="row" style="justify-content: space-between">
-        <div>
-          <h2>Everyone on MANO-LAB</h2>
-          <p class="hint" style="margin:0">Every Google account that has signed in, with what they used and when. Your own visits aren't counted.</p>
-        </div>
-        <button id="refresh">↻ Refresh</button>
-      </div>
-      <div class="stats" id="stats"></div>
-      <div class="scroll"><table id="seen"></table></div>
     </section>
 
     <section class="card">
@@ -225,20 +231,32 @@
     }
 
     const USE_SHORT = { ai: 'AI', corner: 'Corner', doclens: 'DocLens', slides: 'SlideCraft', story: 'Story Studio', console: 'Access' };
+    function roleOf(email) {
+      const p = data.people[email];
+      if (!p) return 'visitor';
+      if (p.blocked) return 'blocked';
+      return p.perms && p.perms.corner ? 'corner' : 'visitor';
+    }
+    function roleSelect(email) {
+      const r = roleOf(email);
+      const opt = (v, label) => `<option value="${v}" ${r === v ? 'selected' : ''}>${label}</option>`;
+      return `<select class="role role-${r}" data-role-email="${esc(email)}">
+        ${opt('visitor', '👤 Visitor')}${opt('corner', '🌙 Corner member')}${opt('blocked', '⛔ Blocked')}</select>`;
+    }
     function accessSummary(email) {
       const p = data.people[email];
-      if (!p) return '<span class="muted">Visitor</span>';
-      if (p.blocked) return '<span class="tag bad">Blocked</span>';
-      const on = PERM_ORDER.filter((k) => k === 'ai' ? p.perms && p.perms.ai === true : p.perms && p.perms[k]);
-      return on.length ? on.map((k) => `<span class="tag ok">${esc(data.permissions[k].label)}</span>`).join(' ') : '<span class="muted">Listed, nothing extra</span>';
+      if (!p || p.blocked) return '';
+      const on = PERM_ORDER.filter((k) => k !== 'corner' && (k === 'ai' ? p.perms && p.perms.ai === true : p.perms && p.perms[k]));
+      return on.map((k) => `<span class="tag ok">${esc(data.permissions[k].label)}</span>`).join(' ');
     }
     function renderEveryone(q) {
-      const all = Object.keys(data.seen).filter((e) => e !== data.owner);
+      const all = [...new Set([...Object.keys(data.seen), ...Object.keys(data.people)])].filter((e) => e !== data.owner);
+      const sv = (e) => data.seen[e] || {};
       const now = Date.now(), day = 86400000;
-      const lastOf = (e) => data.seen[e].active || data.seen[e].last || 0;
-      const aiWeek = all.filter((e) => ((data.seen[e].uses || {}).ai || 0) > now - 7 * day).length;
+      const lastOf = (e) => sv(e).active || sv(e).last || 0;
+      const aiWeek = all.filter((e) => ((sv(e).uses || {}).ai || 0) > now - 7 * day).length;
       document.getElementById('stats').innerHTML = [
-        [all.length, 'people have signed in'],
+        [all.filter((e) => data.seen[e]).length, 'people have signed in'],
         [all.filter((e) => lastOf(e) > now - day).length, 'active in the last 24 h'],
         [all.filter((e) => lastOf(e) > now - 7 * day).length, 'active this week'],
         [aiWeek, 'used the AI this week'],
@@ -246,23 +264,21 @@
       ].map(([n, l]) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`).join('');
 
       const rows = all
-        .filter((e) => !q || e.includes(q) || String(data.seen[e].name || '').toLowerCase().includes(q))
+        .filter((e) => !q || e.includes(q) || String(sv(e).name || '').toLowerCase().includes(q))
         .sort((a, b) => lastOf(b) - lastOf(a));
       document.getElementById('seen').innerHTML = rows.length
-        ? `<tr><th>Person</th><th>Access</th><th>Last seen</th><th>First seen</th><th class="c">Sign-ins</th><th>Used</th><th></th></tr>` + rows.map((e) => {
-            const v = data.seen[e];
+        ? `<tr><th>Person</th><th>Visitor or corner?</th><th>Last seen</th><th>First seen</th><th class="c">Sign-ins</th><th>Used</th><th></th></tr>` + rows.map((e) => {
+            const v = sv(e);
             const uses = Object.entries(v.uses || {}).sort((a, b) => b[1] - a[1])
               .map(([k, t]) => `<span class="tag" title="${esc(new Date(t).toLocaleString())}">${esc(USE_SHORT[k] || k)} · ${esc(when(t))}</span>`).join('');
-            const btn = data.people[e]
-              ? `<button class="small" data-goto="${esc(e)}">Edit access</button>`
-              : `<button class="small primary" data-add="${esc(e)}">Give access</button>`;
-            return `<tr><td>${personCell(e)}</td><td>${accessSummary(e)}</td>
-              <td title="${esc(new Date(lastOf(e)).toLocaleString())}">${esc(when(lastOf(e)))}</td>
+            const btn = `<button class="small" data-goto="${esc(e)}" ${data.people[e] ? '' : 'hidden'}>More access</button>`;
+            return `<tr><td>${personCell(e)}</td><td>${roleSelect(e)}<div class="uses" style="margin-top:.3rem">${accessSummary(e)}</div></td>
+              <td title="${lastOf(e) ? esc(new Date(lastOf(e)).toLocaleString()) : ''}">${lastOf(e) ? esc(when(lastOf(e))) : '<span class="muted">not signed in yet</span>'}</td>
               <td class="muted" title="${esc(new Date(v.first || 0).toLocaleString())}">${v.first ? esc(new Date(v.first).toLocaleDateString()) : ''}</td>
-              <td class="c">${v.signins || 1}</td>
+              <td class="c">${data.seen[e] ? (v.signins || 1) : 0}</td>
               <td><div class="uses">${uses || '<span class="muted">nothing yet</span>'}</div></td>
               <td class="row" style="justify-content:flex-end; flex-wrap:nowrap">${btn}
-                <button class="small" data-forget="${esc(e)}" title="Remove from this list (they reappear if they sign in again)">Hide</button></td></tr>`;
+                <button class="small" data-forget="${esc(e)}" ${data.seen[e] && !data.people[e] ? "" : "hidden"} title="Remove from this list (they reappear if they sign in again)">Hide</button></td></tr>`;
           }).join('')
         : `<tr><td class="empty">${q ? 'Nobody matches the search.' : 'No one else has signed in yet.'}</td></tr>`;
     }
@@ -293,6 +309,19 @@
 
     document.addEventListener('change', async (ev) => {
       const el = ev.target;
+      if (el.dataset && el.dataset.roleEmail) {
+        const email = el.dataset.roleEmail;
+        const entry = entryFromRow(email);
+        const role = el.value;
+        entry.blocked = role === 'blocked';
+        if (role === 'corner') entry.perms.corner = true;
+        if (role === 'visitor') entry.perms.corner = false;
+        const msg = role === 'corner' ? email + ' can now see the hidden corner'
+          : role === 'blocked' ? email + ' is blocked from every extra'
+          : email + ' is now a visitor (no hidden corner)';
+        save(email, entry, msg);
+        return;
+      }
       if (el.id === 'aiForEveryone') {
         try {
           const out = await api({ action: 'settings', settings: { aiForEveryone: el.checked } });
