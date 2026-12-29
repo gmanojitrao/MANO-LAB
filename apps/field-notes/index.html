@@ -243,7 +243,6 @@
   </div>
 
   <script type="module">
-    import { joinRoom } from 'https://cdn.jsdelivr.net/npm/@trystero-p2p/torrent@0.27.0/+esm';
 
     // ---------- helpers ----------
     const $ = (id) => document.getElementById(id);
@@ -289,16 +288,146 @@
     $('mePill').innerHTML = avatar(me) + esc(me.name);
 
     // ---------- room ----------
-    const room = joinRoom({ appId: 'mano-lab-corner', password: info.key }, info.room);
+    // Everyone connects to MANO-LAB's own meeting room on Cloudflare (workers/corner-relay) through
+    // /api/corner-live, which only lets approved accounts in. Chat, games, watch party and drawing
+    // go through the room; voice goes straight between devices (the room only helps set it up).
+    function makeRoom() {
+      const actions = {}, joinCbs = [], leaveCbs = [], streamCbs = [], statusCbs = [];
+      const roomPeers = {}; // id -> { id, email, name } as verified by the server
+      let ws = null, selfId = '', retry = 0, pingTimer = null, closedByUs = false;
+      const localStreams = new Set();
+      const pcs = {}; // voice connections: id -> { pc, polite, makingOffer, ignoreOffer }
+      const ICE = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
+
+      function status(s) { statusCbs.forEach((cb) => cb(s)); }
+      function rawSend(obj) {
+        if (ws && ws.readyState === 1) { try { ws.send(JSON.stringify(obj)); return true; } catch {} }
+        return false;
+      }
+      function send(a, d, target) { rawSend(target ? { t: 'send', a, d, to: target } : { t: 'send', a, d }); }
+      function dropPeer(id) {
+        if (!roomPeers[id]) return;
+        delete roomPeers[id];
+        if (pcs[id]) { try { pcs[id].pc.close(); } catch {} delete pcs[id]; }
+        leaveCbs.forEach((cb) => cb({ peerId: id }));
+      }
+      function connect() {
+        status('connecting');
+        const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/corner-live';
+        try { ws = new WebSocket(url); } catch { return schedule(); }
+        ws.onopen = () => {
+          retry = 0;
+          clearInterval(pingTimer);
+          pingTimer = setInterval(() => { if (ws && ws.readyState === 1) ws.send('{"t":"ping"}'); }, 25000);
+        };
+        ws.onmessage = (ev) => {
+          let m; try { m = JSON.parse(ev.data); } catch { return; }
+          if (m.t === 'welcome') {
+            selfId = m.id;
+            status('online');
+            (m.peers || []).forEach((p) => { if (p && p.id && !roomPeers[p.id]) { roomPeers[p.id] = p; joinCbs.forEach((cb) => cb({ peerId: p.id })); } });
+          } else if (m.t === 'join' && m.peer && m.peer.id) {
+            roomPeers[m.peer.id] = m.peer;
+            joinCbs.forEach((cb) => cb({ peerId: m.peer.id }));
+          } else if (m.t === 'leave') {
+            dropPeer(m.id);
+          } else if (m.t === 'msg' && roomPeers[m.from]) {
+            if (m.a === '_rtc') onSignal(m.from, m.d);
+            else (actions[m.a] || []).forEach((cb) => { try { cb(m.d, { peerId: m.from }); } catch (e) { console.warn(e); } });
+          }
+        };
+        ws.onclose = () => {
+          clearInterval(pingTimer);
+          Object.keys(roomPeers).forEach(dropPeer);
+          if (!closedByUs) schedule();
+        };
+        ws.onerror = () => {};
+      }
+      function schedule() {
+        status('offline');
+        const wait = Math.min(15000, 1000 * 2 ** retry++);
+        setTimeout(() => { if (!closedByUs) connect(); }, wait);
+      }
+      window.addEventListener('online', () => { if (!ws || ws.readyState > 1) { retry = 0; connect(); } });
+
+      // ---- voice (WebRTC, "perfect negotiation" pattern) ----
+      function pcFor(id) {
+        if (pcs[id]) return pcs[id];
+        const pc = new RTCPeerConnection({ iceServers: ICE });
+        const st = { pc, polite: selfId < id, makingOffer: false, ignoreOffer: false };
+        pcs[id] = st;
+        pc.onnegotiationneeded = async () => {
+          try { st.makingOffer = true; await pc.setLocalDescription(); send('_rtc', { desc: pc.localDescription.toJSON() }, id); }
+          catch (e) { console.warn('voice offer', e); } finally { st.makingOffer = false; }
+        };
+        pc.onicecandidate = ({ candidate }) => { if (candidate) send('_rtc', { cand: candidate.toJSON() }, id); };
+        pc.ontrack = ({ track, streams }) => {
+          const stream = streams && streams[0] ? streams[0] : new MediaStream([track]);
+          streamCbs.forEach((cb) => cb(stream, { peerId: id }));
+        };
+        for (const stream of localStreams) for (const track of stream.getTracks()) pc.addTrack(track, stream);
+        return st;
+      }
+      async function onSignal(id, d) {
+        if (!d || typeof d !== 'object') return;
+        const st = pcFor(id), pc = st.pc;
+        try {
+          if (d.desc) {
+            const collision = d.desc.type === 'offer' && (st.makingOffer || pc.signalingState !== 'stable');
+            st.ignoreOffer = !st.polite && collision;
+            if (st.ignoreOffer) return;
+            await pc.setRemoteDescription(d.desc);
+            if (d.desc.type === 'offer') { await pc.setLocalDescription(); send('_rtc', { desc: pc.localDescription.toJSON() }, id); }
+          } else if (d.cand) {
+            try { await pc.addIceCandidate(d.cand); } catch (e) { if (!st.ignoreOffer) console.warn('voice candidate', e); }
+          }
+        } catch (e) { console.warn('voice setup', e); }
+      }
+
+      connect();
+      return {
+        makeAction(name) {
+          return {
+            send: (d, opts) => { send(name, d, opts && opts.target); return Promise.resolve(); },
+            onMessage: (cb) => { (actions[name] = actions[name] || []).push(cb); },
+          };
+        },
+        onPeerJoin: (cb) => joinCbs.push(cb),
+        onPeerLeave: (cb) => leaveCbs.push(cb),
+        onPeerStream: (cb) => streamCbs.push(cb),
+        onStatus: (cb) => statusCbs.push(cb),
+        peerInfo: (id) => roomPeers[id] || null,
+        async addStream(stream, opts) {
+          localStreams.add(stream);
+          const ids = opts && opts.target ? [opts.target] : Object.keys(roomPeers);
+          for (const id of ids) {
+            const { pc } = pcFor(id);
+            const have = new Set(pc.getSenders().map((x) => x.track));
+            for (const track of stream.getTracks()) if (!have.has(track)) pc.addTrack(track, stream);
+          }
+        },
+        removeStream(stream) {
+          localStreams.delete(stream);
+          const tracks = new Set(stream.getTracks());
+          for (const { pc } of Object.values(pcs)) for (const sender of pc.getSenders()) if (tracks.has(sender.track)) { try { pc.removeTrack(sender); } catch {} }
+        },
+        leave() { closedByUs = true; try { ws && ws.close(1000); } catch {} },
+      };
+    }
+
+    const room = makeRoom();
     const peers = {}; // peerId -> { name, email, picture, voice }
+    let netState = 'connecting';
     const act = (name) => room.makeAction(name);
     const A = { hello: act('hello'), chat: act('chat'), hist: act('hist'), watch: act('watch'), react: act('react'), game: act('game'), race: act('race'), draw: act('draw') };
 
     function setNet() {
       const n = Object.keys(peers).length;
-      $('netDot').classList.toggle('live', true);
-      $('netText').textContent = n ? `${n + 1} here` : 'Online · waiting for others';
-      $('alone').style.display = n ? 'none' : '';
+      $('netDot').classList.toggle('live', netState === 'online');
+      $('netText').textContent = netState === 'online'
+        ? (n ? `${n + 1} here` : 'Online · waiting for others')
+        : netState === 'offline' ? 'Reconnecting…' : 'Connecting…';
+      $('alone').style.display = n || netState !== 'online' ? 'none' : '';
       const list = [{ ...me, self: true }, ...Object.values(peers)];
       $('people').innerHTML = list.map((p) => `<div class="person">${avatar(p)}<div class="nm">${esc(p.name || p.email)} ${p.voice ? '🎙️' : ''} ${p.self ? '<span class="you">(you)</span>' : ''}</div></div>`).join('');
       renderSeats();
@@ -325,11 +454,12 @@
     A.hello.onMessage((d, { peerId }) => {
       if (!d || typeof d !== 'object') return;
       const isNew = !peers[peerId];
-      peers[peerId] = { name: clampStr(d.name, 60), email: clampStr(d.email, 254).toLowerCase(), picture: clampStr(d.picture, 500), voice: !!d.voice };
+      const verified = room.peerInfo(peerId) || {};
+      peers[peerId] = { name: clampStr(d.name || verified.name, 60), email: String(verified.email || '').toLowerCase(), picture: clampStr(d.picture, 500), voice: !!d.voice };
       if (isNew) { sysMsg(`${peers[peerId].name || peers[peerId].email} joined`); chime(); }
       setNet();
     });
-    room.onError && room.onError((e) => console.warn('Corner network:', e && e.code, e && e.message));
+    room.onStatus((st) => { netState = st; try { setNet(); } catch {} });
 
     // ---------- tabs ----------
     let activeTab = 'chat';

@@ -10,7 +10,7 @@ const BLOCKED_FILES = new Set([
   '/document_generator.py', '/artisan_organizer.py', '/omniscribe_cli.py', '/requirements.txt',
   '/start_lab.bat', '/start_omniscribe.bat', '/.env.example', '/.gitignore', '/CLAUDE.md', '/README.md',
 ]);
-const BLOCKED_PREFIXES = ['/static/', '/functions/', '/apps/lounge'];
+const BLOCKED_PREFIXES = ['/static/', '/functions/', '/workers/', '/apps/lounge'];
 
 // path prefix -> permission needed (see functions/_lib/access.js). The owner has every permission.
 const PRIVATE_AREAS = [

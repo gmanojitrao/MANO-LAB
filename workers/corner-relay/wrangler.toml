@@ -1,0 +1,15 @@
+# Meeting room for the hidden corner (apps/field-notes). Deployed separately from the Pages site.
+name = "mano-corner-relay"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+account_id = "6498d109c576427ad1e52fc1b42350be"
+workers_dev = false
+preview_urls = false
+
+[[durable_objects.bindings]]
+name = "ROOM"
+class_name = "CornerRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["CornerRoom"]

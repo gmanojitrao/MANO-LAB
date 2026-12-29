@@ -12,9 +12,12 @@ Static-first collection of micro-apps, live at https://mano-lab.pages.dev.
   - `_lib/access.js`: who may use what. Stored in Cloudflare KV (binding `ACCESS`, namespace
     `mano-lab-access`); the owner edits it at `/console/` (API `api/admin.js`). Permissions:
     `corner`, `ai`, `doclens`, `slides`, `story`, plus `blocked`; setting `aiForEveryone`.
-  - `api/corner.js`: room key for the hidden corner (`apps/field-notes/`: P2P chat, voice, watch
-    party, games, drawing via trystero). Its only entry is the "Active Workbench" badge on the
-    home page (`data-mano-door`), which works only for approved accounts.
+  - `api/corner-live.js`: WebSocket into the hidden corner's room. The room is a separate Worker,
+    `workers/corner-relay/` (Durable Object `CornerRoom`, deployed with `npx wrangler deploy` from
+    that folder, bound to Pages as `CORNER`). The corner page is `apps/field-notes/` (chat, watch
+    party, games, drawing through the room; voice is WebRTC set up through the room). Entry: the
+    MANO-LAB logo on the home page (`data-mano-door`), "The Corner" in the profile menu, or `/corner`,
+    all only for approved accounts. Local `wrangler pages dev` cannot pass WebSockets to the room.
   - `_routes.json` (repo root) lists the only paths that invoke Functions; keep it in sync
     with `_middleware.js`.
 - Flagship app: `apps/audio-transcription/` = Transcription Studio (replaces the old OmniScribe

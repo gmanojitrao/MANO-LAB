@@ -18,6 +18,7 @@
     "/apps/visual-story-generator/*",
     "/static/*",
     "/functions/*",
+    "/workers/*",
     "/server.py",
     "/config.py",
     "/audio_processor.py",
