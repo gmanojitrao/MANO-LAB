@@ -95,21 +95,79 @@ export async function accessFor(email, env) {
   };
 }
 
-// Remember who signed in (name/picture only), so the owner can approve them from the access page.
+// ---------- activity (what the owner sees on /console/) ----------
+// seen:<email> -> { name, picture, first, last, active, signins, uses: { ai, corner, doclens, slides, story, studio } }
+// events       -> newest first, up to MAX_EVENTS: { at, email, name, what }
+// Free KV allows ~1000 writes a day, so repeated activity is written at most once per THROTTLE_MS per person.
+const THROTTLE_MS = 15 * 60 * 1000;
+const MAX_EVENTS = 300;
+export const ACTIVITY_LABELS = {
+  signin: 'signed in',
+  ai: 'used the built-in AI (Transcription Studio)',
+  corner: 'opened the hidden corner',
+  doclens: 'opened DocLens',
+  slides: 'opened SlideCraft',
+  story: 'opened Visual Story Studio',
+  console: 'opened Access control',
+};
+
+async function addEvent(env, event) {
+  const list = await readJSON(env, 'events', []);
+  list.unshift(event);
+  await env.ACCESS.put('events', JSON.stringify(list.slice(0, MAX_EVENTS)));
+}
+
+export async function loadEvents(env) {
+  return readJSON(env, 'events', []);
+}
+
+// Remember who signed in (name/picture), so the owner can see and approve them.
 export async function recordSignIn(identity, env) {
   if (!env.ACCESS || !identity || !identity.email) return;
   const key = 'seen:' + identity.email;
   const now = Date.now();
-  const prev = await readJSON(env, key, null);
+  const prev = (await readJSON(env, key, null)) || {};
+  const name = String(identity.name || prev.name || '').slice(0, 120);
   await env.ACCESS.put(
     key,
     JSON.stringify({
-      name: String(identity.name || '').slice(0, 120),
-      picture: String(identity.picture || '').slice(0, 500),
-      first: (prev && prev.first) || now,
+      ...prev,
+      name,
+      picture: String(identity.picture || prev.picture || '').slice(0, 500),
+      first: prev.first || now,
       last: now,
+      active: now,
+      signins: (prev.signins || 0) + 1,
     })
   );
+  if (!isOwner(identity.email, env)) await addEvent(env, { at: now, email: identity.email, name, what: 'signin' });
+}
+
+// Note that someone used something (throttled). Safe to call without awaiting via waitUntil.
+export async function recordActivity(email, what, env, name) {
+  if (!env.ACCESS || !email || isOwner(email, env)) return;
+  if (!ACTIVITY_LABELS[what] && what !== 'visit') return;
+  try {
+    const key = 'seen:' + email;
+    const now = Date.now();
+    const prev = (await readJSON(env, key, null)) || { first: now, signins: 0 };
+    const uses = { ...(prev.uses || {}) };
+    if (what !== 'visit') {
+      if (uses[what] && now - uses[what] < THROTTLE_MS) return;
+      uses[what] = now;
+    }
+    const nm = prev.name || String(name || '').slice(0, 120);
+    if (what === 'visit') {
+      // just "last seen on the site": no event, written at most every THROTTLE_MS
+      if (prev.active && now - prev.active < THROTTLE_MS) return;
+      await env.ACCESS.put(key, JSON.stringify({ ...prev, name: nm, active: now, first: prev.first || now }));
+      return;
+    }
+    await env.ACCESS.put(key, JSON.stringify({ ...prev, name: nm, uses, active: now, first: prev.first || now }));
+    await addEvent(env, { at: now, email, name: nm, what });
+  } catch (e) {
+    console.warn('activity not recorded', e && e.message);
+  }
 }
 
 export async function listSeen(env) {

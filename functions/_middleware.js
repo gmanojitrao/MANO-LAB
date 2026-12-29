@@ -3,7 +3,7 @@
 //  2. Private areas are checked on the server. Anyone not allowed gets the normal "page not found",
 //     exactly like a page that does not exist, so nothing reveals that the area is there.
 import { getSession } from './_lib/auth.js';
-import { accessFor } from './_lib/access.js';
+import { accessFor, recordActivity } from './_lib/access.js';
 
 const BLOCKED_FILES = new Set([
   '/server.py', '/config.py', '/audio_processor.py', '/batch_orchestrator.py', '/transcription_engine.py',
@@ -53,6 +53,11 @@ export async function onRequest(context) {
     const session = await getSession(request, env);
     const access = await accessFor(session && session.email, env);
     if (!access[area.need]) return notFound(context);
+    const isPage = path.endsWith('/') || path.endsWith('.html');
+    if (isPage && context.waitUntil) {
+      const what = area.need === 'owner' ? 'console' : area.need;
+      if (what !== 'console') context.waitUntil(recordActivity(session.email, what, env, session.name));
+    }
     const res = await next();
     const out = new Response(res.body, res);
     out.headers.set('cache-control', 'private, no-store');

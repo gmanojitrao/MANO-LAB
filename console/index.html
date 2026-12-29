@@ -22,6 +22,7 @@
     header a { color: var(--muted); text-decoration: none; font-size: .9rem; }
     h1 { font-size: 1.15rem; margin: 0; display: flex; align-items: center; gap: .5rem; }
     main { max-width: 1040px; margin: 0 auto; padding: 1.5rem; display: grid; gap: 1.25rem; }
+    main > * { min-width: 0; }
     .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.25rem; }
     .card h2 { font-size: 1rem; margin: 0 0 .25rem; }
     .hint { color: var(--muted); font-size: .85rem; margin: 0 0 1rem; }
@@ -57,6 +58,17 @@
     .legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .5rem .9rem; font-size: .85rem; }
     .legend b { display: block; }
     .legend span { color: var(--muted); }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .6rem; margin: 1rem 0; }
+    .stat { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: .7rem .9rem; }
+    .stat b { display: block; font-size: 1.5rem; line-height: 1.1; }
+    .stat span { color: var(--muted); font-size: .8rem; }
+    .uses { display: flex; flex-wrap: wrap; gap: .25rem; max-width: 340px; }
+    .uses .tag { margin-left: 0; font-weight: 500; }
+    .muted { color: var(--muted); font-size: .85rem; }
+    .ev { display: flex; gap: .6rem; align-items: center; padding: .45rem 0; border-top: 1px solid var(--line); font-size: .9rem; }
+    .ev:first-child { border-top: none; }
+    .ev .t { color: var(--muted); font-size: .8rem; margin-left: auto; white-space: nowrap; }
+    tr.flash td { background: var(--accent-soft); transition: background 1s; }
     .door { background: var(--accent-soft); border-radius: 10px; padding: .75rem .9rem; font-size: .9rem; }
   </style>
 </head>
@@ -96,15 +108,27 @@
           <h2>People with access</h2>
           <p class="hint" style="margin:0">Changes save straight away and reach everyone within about a minute.</p>
         </div>
-        <input type="search" id="filter" placeholder="Search" style="max-width:240px; min-width:160px; flex:none">
+        <input type="search" id="filter" placeholder="Search name or email" style="max-width:240px; min-width:160px; flex:none">
       </div>
       <div class="scroll"><table id="people"></table></div>
     </section>
 
     <section class="card">
-      <h2>Signed in recently</h2>
-      <p class="hint">Everyone who has signed in with Google. Click <b>Give access</b> to add them above.</p>
+      <div class="row" style="justify-content: space-between">
+        <div>
+          <h2>Everyone on MANO-LAB</h2>
+          <p class="hint" style="margin:0">Every Google account that has signed in, with what they used and when. Your own visits aren't counted.</p>
+        </div>
+        <button id="refresh">↻ Refresh</button>
+      </div>
+      <div class="stats" id="stats"></div>
       <div class="scroll"><table id="seen"></table></div>
+    </section>
+
+    <section class="card">
+      <h2>Recent activity</h2>
+      <p class="hint">Newest first. Repeated use of the same thing by the same person is shown at most once every 15 minutes.</p>
+      <div id="events"></div>
     </section>
 
     <section class="card">
@@ -196,17 +220,60 @@
       }).join('');
       document.getElementById('people').innerHTML = head + ownerRow + (rows || `<tr><td colspan="8" class="empty">Nobody added yet.</td></tr>`);
 
-      const seenEmails = Object.keys(data.seen)
-        .filter((e) => e !== data.owner && !data.people[e])
-        .sort((a, b) => (data.seen[b].last || 0) - (data.seen[a].last || 0));
-      document.getElementById('seen').innerHTML = seenEmails.length
-        ? `<tr><th>Person</th><th>Last sign-in</th><th></th></tr>` + seenEmails.map((e) =>
-            `<tr><td>${personCell(e)}</td><td>${esc(when(data.seen[e].last))}</td>
-             <td class="row" style="justify-content:flex-end"><button class="small primary" data-add="${esc(e)}">Give access</button>
-             <button class="small" data-forget="${esc(e)}" title="Remove from this list">Hide</button></td></tr>`).join('')
-        : `<tr><td class="empty">No one else has signed in yet (or they're all in the list above).</td></tr>`;
+      renderEveryone(q);
+      renderEvents(q);
     }
 
+    const USE_SHORT = { ai: 'AI', corner: 'Corner', doclens: 'DocLens', slides: 'SlideCraft', story: 'Story Studio', console: 'Access' };
+    function accessSummary(email) {
+      const p = data.people[email];
+      if (!p) return '<span class="muted">Visitor</span>';
+      if (p.blocked) return '<span class="tag bad">Blocked</span>';
+      const on = PERM_ORDER.filter((k) => k === 'ai' ? p.perms && p.perms.ai === true : p.perms && p.perms[k]);
+      return on.length ? on.map((k) => `<span class="tag ok">${esc(data.permissions[k].label)}</span>`).join(' ') : '<span class="muted">Listed, nothing extra</span>';
+    }
+    function renderEveryone(q) {
+      const all = Object.keys(data.seen).filter((e) => e !== data.owner);
+      const now = Date.now(), day = 86400000;
+      const lastOf = (e) => data.seen[e].active || data.seen[e].last || 0;
+      const aiWeek = all.filter((e) => ((data.seen[e].uses || {}).ai || 0) > now - 7 * day).length;
+      document.getElementById('stats').innerHTML = [
+        [all.length, 'people have signed in'],
+        [all.filter((e) => lastOf(e) > now - day).length, 'active in the last 24 h'],
+        [all.filter((e) => lastOf(e) > now - 7 * day).length, 'active this week'],
+        [aiWeek, 'used the AI this week'],
+        [Object.keys(data.people).filter((e) => !data.people[e].blocked && data.people[e].perms && data.people[e].perms.corner).length, 'can open the corner'],
+      ].map(([n, l]) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`).join('');
+
+      const rows = all
+        .filter((e) => !q || e.includes(q) || String(data.seen[e].name || '').toLowerCase().includes(q))
+        .sort((a, b) => lastOf(b) - lastOf(a));
+      document.getElementById('seen').innerHTML = rows.length
+        ? `<tr><th>Person</th><th>Access</th><th>Last seen</th><th>First seen</th><th class="c">Sign-ins</th><th>Used</th><th></th></tr>` + rows.map((e) => {
+            const v = data.seen[e];
+            const uses = Object.entries(v.uses || {}).sort((a, b) => b[1] - a[1])
+              .map(([k, t]) => `<span class="tag" title="${esc(new Date(t).toLocaleString())}">${esc(USE_SHORT[k] || k)} · ${esc(when(t))}</span>`).join('');
+            const btn = data.people[e]
+              ? `<button class="small" data-goto="${esc(e)}">Edit access</button>`
+              : `<button class="small primary" data-add="${esc(e)}">Give access</button>`;
+            return `<tr><td>${personCell(e)}</td><td>${accessSummary(e)}</td>
+              <td title="${esc(new Date(lastOf(e)).toLocaleString())}">${esc(when(lastOf(e)))}</td>
+              <td class="muted" title="${esc(new Date(v.first || 0).toLocaleString())}">${v.first ? esc(new Date(v.first).toLocaleDateString()) : ''}</td>
+              <td class="c">${v.signins || 1}</td>
+              <td><div class="uses">${uses || '<span class="muted">nothing yet</span>'}</div></td>
+              <td class="row" style="justify-content:flex-end; flex-wrap:nowrap">${btn}
+                <button class="small" data-forget="${esc(e)}" title="Remove from this list (they reappear if they sign in again)">Hide</button></td></tr>`;
+          }).join('')
+        : `<tr><td class="empty">${q ? 'Nobody matches the search.' : 'No one else has signed in yet.'}</td></tr>`;
+    }
+    function renderEvents(q) {
+      const list = (data.events || []).filter((ev) => !q || String(ev.email).includes(q) || String(ev.name || '').toLowerCase().includes(q)).slice(0, 150);
+      document.getElementById('events').innerHTML = list.length
+        ? list.map((ev) => `<div class="ev">${personCell(ev.email).replace('<div class="person">', '<div class="person" style="min-width:0">')}
+            <span>${esc((data.activityLabels || {})[ev.what] || ev.what)}</span>
+            <span class="t" title="${esc(new Date(ev.at).toLocaleString())}">${esc(when(ev.at))}</span></div>`).join('')
+        : '<div class="empty">Nothing yet. Activity appears here as people sign in and use things.</div>';
+    }
     function entryFromRow(email) {
       const p = data.people[email] || { perms: {} };
       return { perms: { ...(p.perms || {}) }, blocked: !!p.blocked, note: p.note || '' };
@@ -252,6 +319,14 @@
       if (!b) return;
       if (b.dataset.add) {
         save(b.dataset.add, { perms: { corner: true }, blocked: false }, b.dataset.add + ' can now open the hidden corner');
+      } else if (b.dataset.goto) {
+        document.getElementById('filter').value = '';
+        render();
+        const sw = document.querySelector(`#people [data-email="${CSS.escape(b.dataset.goto)}"]`);
+        const tr = sw && sw.closest('tr');
+        if (tr) { tr.scrollIntoView({ behavior: 'smooth', block: 'center' }); tr.classList.add('flash'); setTimeout(() => tr.classList.remove('flash'), 1600); }
+      } else if (b.id === 'refresh') {
+        try { data = await api(); render(); toast('Updated'); } catch (e) { toast(e.message); }
       } else if (b.dataset.remove) {
         if (!confirm('Remove ' + b.dataset.remove + ' from the list? They keep only what everyone gets.')) return;
         try { const out = await api({ action: 'remove', email: b.dataset.remove }); data.people = out.people; render(); toast('Removed'); }

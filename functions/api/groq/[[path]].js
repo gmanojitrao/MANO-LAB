@@ -2,7 +2,7 @@
 // /api/groq/openai/v1/chat/completions       (LLM, JSON)
 // Forwards to Groq with keys stored in the Cloudflare secret GROQ_API_KEYS.
 import { apiError, getSession, isSameOrigin } from '../../_lib/auth.js';
-import { accessFor } from '../../_lib/access.js';
+import { accessFor, recordActivity } from '../../_lib/access.js';
 
 const GROQ_ORIGIN = 'https://api.groq.com';
 const ALLOWED_PATH = /^openai\/v1\/(audio\/transcriptions|audio\/translations|chat\/completions)$/;
@@ -15,12 +15,13 @@ function serverKeys(env) {
     .filter(Boolean);
 }
 
-export async function onRequestPost({ request, env, params }) {
+export async function onRequestPost({ request, env, params, waitUntil }) {
   if (!isSameOrigin(request)) return apiError('Cross-origin request refused', 403);
 
   const session = await getSession(request, env);
   if (!session) return apiError('Sign in with Google to use the built-in AI keys, or add your own key in Settings.', 401);
   if (!(await accessFor(session.email, env)).ai) return apiError('Your account is not allowed to use the built-in AI keys. Add your own key in Settings.', 403);
+  if (waitUntil) waitUntil(recordActivity(session.email, 'ai', env, session.name));
 
   const path = Array.isArray(params.path) ? params.path.join('/') : String(params.path || '');
   if (!ALLOWED_PATH.test(path)) return apiError('Unsupported Groq endpoint', 404);

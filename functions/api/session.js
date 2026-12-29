@@ -13,7 +13,7 @@ import {
   sessionSecret,
   verifyGoogleIdToken,
 } from '../_lib/auth.js';
-import { APP_LINKS, accessFor, recordSignIn } from '../_lib/access.js';
+import { APP_LINKS, accessFor, recordActivity, recordSignIn } from '../_lib/access.js';
 
 // Only what this account may use is sent; nothing about features it cannot open.
 async function describe(email, env) {
@@ -39,8 +39,9 @@ async function describe(email, env) {
   return out;
 }
 
-export async function onRequestGet({ request, env }) {
+export async function onRequestGet({ request, env, waitUntil }) {
   const session = await getSession(request, env);
+  if (session && waitUntil) waitUntil(recordActivity(session.email, 'visit', env, session.name));
   return json(await describe(session && session.email, env));
 }
 

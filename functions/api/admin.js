@@ -6,8 +6,10 @@
 //   POST { action: 'settings', settings: { aiForEveryone } }
 import { apiError, getSession, isOwner, isSameOrigin, json } from '../_lib/auth.js';
 import {
+  ACTIVITY_LABELS,
   PERMISSIONS,
   PERMISSION_KEYS,
+  loadEvents,
   forgetSeen,
   listSeen,
   loadPeople,
@@ -28,8 +30,8 @@ async function ownerOnly(request, env) {
 export async function onRequestGet({ request, env }) {
   if (!(await ownerOnly(request, env))) return notFound();
   if (!env.ACCESS) return apiError('The access store (KV binding ACCESS) is not connected', 503);
-  const [people, seen, settings] = await Promise.all([loadPeople(env), listSeen(env), loadSettings(env)]);
-  return json({ owner: ownerEmail(env), people, seen, settings, permissions: PERMISSIONS });
+  const [people, seen, settings, events] = await Promise.all([loadPeople(env), listSeen(env), loadSettings(env), loadEvents(env)]);
+  return json({ owner: ownerEmail(env), people, seen, settings, events, activityLabels: ACTIVITY_LABELS, permissions: PERMISSIONS });
 }
 
 export async function onRequestPost({ request, env }) {
