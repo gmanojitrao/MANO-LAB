@@ -93,7 +93,9 @@
       if (!type.includes('application/json')) return null;
       const data = await res.json();
       if (!res.ok) {
-        console.warn('Server sign-in failed:', data && data.error && data.error.message);
+        const why = (data && data.error && data.error.message) || ('error ' + res.status);
+        console.warn('Server sign-in failed:', why);
+        alert('Sign-in did not finish: ' + why + '\n\nPlease try signing in again.');
         return null;
       }
       adoptServerSession(data);
@@ -147,12 +149,18 @@
     document.querySelectorAll('[data-mano-door]').forEach((el) => {
       if (el.__manoDoor) return;
       el.__manoDoor = true;
-      el.addEventListener('click', (e) => {
-        const door = serverSession && serverSession.signedIn && serverSession.door;
+      el.addEventListener('click', async (e) => {
+        // Always handle the click ourselves: the session may still be loading when someone clicks
+        e.preventDefault();
+        e.stopPropagation();
+        let s = serverSession;
+        if (!s || !s.signedIn) s = (await refreshServerSession()) || s;
+        const door = s && s.signedIn && s.door;
         if (door && door.startsWith('/') && !door.startsWith('//')) {
-          e.preventDefault();
-          e.stopPropagation();
           window.location.assign(door);
+        } else {
+          const link = el.closest('a[href]');
+          if (link) window.location.assign(link.href); // behave like the normal logo link
         }
       });
     });
@@ -567,6 +575,13 @@
 
       // Let the server verify the Google token and open a real session (private apps, AI keys)
       startServerSession(response.credential).then((s) => {
+        if (!s && serverSession === null) {
+          // server reachable but refused (alert already shown): don't pretend to be signed in
+          fetch('/api/session', { credentials: 'same-origin' }).then((r) => r.ok && (r.headers.get('content-type') || '').includes('json') ? r.json() : null).then((now) => {
+            if (now && !now.signedIn) { setUser(null); renderAuthSlot(); }
+          }).catch(() => {});
+          return;
+        }
         renderAuthSlot();
         if (s && window.onManoAuthChanged) window.onManoAuthChanged(getUser());
         const next = safeNextPath();
@@ -663,6 +678,14 @@
                   <span>${escapeText(s.label)}</span>
                 </a>
               `).join('')}
+            ` : ''}
+
+            ${serverSession && serverSession.signedIn && serverSession.door ? `
+              <div class="mano-dropdown-section-title">Private</div>
+              <a href="${escapeText(serverSession.door)}" class="mano-menu-item" style="font-weight: 700;">
+                <span>🌙</span>
+                <span>The Corner</span>
+              </a>
             ` : ''}
 
             ${userIsAdmin ? `

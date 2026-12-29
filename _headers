@@ -5,4 +5,4 @@
   Permissions-Policy: geolocation=(), payment=(), usb=(), camera=(), microphone=(self)
 
 /src/*
-  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+  Cache-Control: no-cache
